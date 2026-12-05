@@ -6,13 +6,13 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- Runtime -->
-    <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
+    <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
     <PackageVersion Include="EFCore.NamingConventions" Version="10.0.1" />
     <!-- The EF Core family moves together (Dependabot group "efcore"). -->
     <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.15" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.15" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15" />
-    <PackageVersion Include="StackExchange.Redis" Version="3.4.35" />
+    <PackageVersion Include="StackExchange.Redis" Version="3.5.0" />
     <!-- Auth: PasswordHasher<TUser> (PBKDF2, versioned, rehash-aware) without the rest of ASP.NET Identity -->
     <PackageVersion Include="Microsoft.Extensions.Identity.Core" Version="10.0.15" />
     <!-- Job system (WP1.3): hosted worker, Prometheus metrics, SignalR test client -->
@@ -31,11 +31,11 @@
     <PackageVersion Include="YamlDotNet" Version="18.1.0" />
     <PackageVersion Include="Cronos" Version="0.13.0" />
     <PackageVersion Include="MailKit" Version="5.0.0" />
-    <PackageVersion Include="AWSSDK.S3" Version="4.1.2" />
+    <PackageVersion Include="AWSSDK.S3" Version="4.1.4" />
     <!-- Agent protocol (gRPC / protobuf) -->
     <PackageVersion Include="Google.Protobuf" Version="3.36.2" />
     <PackageVersion Include="Grpc.Core.Api" Version="2.85.0" />
-    <PackageVersion Include="Grpc.Tools" Version="2.85.0" />
+    <PackageVersion Include="Grpc.Tools" Version="2.86.0" />
     <PackageVersion Include="Grpc.AspNetCore" Version="2.85.0" />
     <PackageVersion Include="Grpc.Net.Client" Version="2.85.0" />
     <!-- SSH transport (WP2.3) -->
@@ -45,7 +45,7 @@
     <PackageVersion Include="Microsoft.AspNetCore.SignalR.Client" Version="10.0.15" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
     <PackageVersion Include="xunit" Version="2.9.3" />
-    <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.1" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.2" />
     <PackageVersion Include="coverlet.collector" Version="10.1.1" />
   </ItemGroup>
 </Project>
