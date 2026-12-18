@@ -1,17 +1,15 @@
 version: 2
-# Minor and patch updates arrive grouped (one PR per ecosystem); a major update gets its own PR, so one breaking bump cannot block the rest.
+# One pull request per ecosystem, on Sundays, with every update in it (major ones too). A release must be 3 days old before it is proposed,
+# so a version that is yanked or fixed right after it ships never reaches a PR. Majors we are not ready for are listed under `ignore`.
 updates:
   - package-ecosystem: nuget
     directory: /src/control-plane
-    schedule: { interval: weekly }
+    schedule: { interval: weekly, day: sunday }
+    cooldown: { default-days: 3 }
     groups:
-      # EF Core comes in through Npgsql and EF Design: the family must move together (see Directory.Packages.props).
-      efcore:
-        patterns: ["Microsoft.EntityFrameworkCore*", "Npgsql*", "EFCore.*"]
-        update-types: [minor, patch]
+      # One group, so the EF Core family (EF Core, Npgsql, EF Design) always moves together (see Directory.Packages.props).
       nuget:
         patterns: ["*"]
-        update-types: [minor, patch]
     ignore:
       # The solution targets net10.0: moving to the next .NET (11.x packages, dotnet-ef 11) is a planned upgrade, not a Dependabot bump.
       - dependency-name: "Microsoft.*"
@@ -26,18 +24,18 @@ updates:
         update-types: [version-update:semver-major]
   - package-ecosystem: gomod
     directory: /src/agent
-    schedule: { interval: weekly }
+    schedule: { interval: weekly, day: sunday }
+    cooldown: { default-days: 3 }
     groups:
       go:
         patterns: ["*"]
-        update-types: [minor, patch]
   - package-ecosystem: npm
     directory: /src/web
-    schedule: { interval: weekly }
+    schedule: { interval: weekly, day: sunday }
+    cooldown: { default-days: 3 }
     groups:
       npm:
         patterns: ["*"]
-        update-types: [minor, patch]
     ignore:
       # typescript-eslint does not support TypeScript 7 yet.
       - dependency-name: "typescript"
@@ -48,12 +46,17 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: monthly }
+    cooldown: { default-days: 3 }
     groups:
       actions:
         patterns: ["*"]
   - package-ecosystem: docker
     directory: /deploy/docker
     schedule: { interval: monthly }
+    cooldown: { default-days: 3 }
+    groups:
+      docker:
+        patterns: ["*"]
     ignore:
       # Node moves from one LTS to the next by hand; Go follows src/agent/go.mod.
       - dependency-name: "node"
