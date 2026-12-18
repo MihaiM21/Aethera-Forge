@@ -98,7 +98,9 @@ export async function copyText(text: string): Promise<boolean> {
     ta.focus({ preventScroll: true });
     ta.select();
     ta.setSelectionRange(0, text.length);
-    const ok = document.execCommand("copy");
+    // execCommand answers true even when the selection was taken away (a focus trap, another script), and then copies nothing:
+    // success means the whole text was selected.
+    const ok = document.execCommand("copy") && ta.selectionEnd - ta.selectionStart === text.length;
     if (active instanceof HTMLElement) active.focus({ preventScroll: true });
     return ok;
   } catch {
