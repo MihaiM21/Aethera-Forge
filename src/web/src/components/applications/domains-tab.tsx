@@ -3,6 +3,7 @@
 import * as React from "react";
 import { GlobeIcon, PencilIcon, PlusIcon, RefreshCwIcon, Trash2Icon, TriangleAlertIcon } from "lucide-react";
 import { FormError, SaveButton, useAction, numOrUndef, fieldError } from "@/components/resources/form";
+import { useRedeployPrompt } from "@/components/resources/redeploy-prompt";
 import { ErrorPanel, NativeSelect, SectionTitle } from "@/components/servers/common";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -304,6 +305,7 @@ export function DomainsTab({ kind, id, compose = false, api = resourcesApi }: { 
   const list = usePolled((signal) => api.domains.list({ workloadId: id, limit: 100 }, { signal }), `domains:${id}`, { intervalMs: 15_000 });
   const [dialog, setDialog] = React.useState<{ domain?: Domain } | null>(null);
   const act = useAction();
+  const askRedeploy = useRedeployPrompt();
   const rows = list.data?.items ?? [];
   const warnings = Array.from(new Set(rows.flatMap((d) => d.warnings ?? [])));
   return (
@@ -386,7 +388,10 @@ export function DomainsTab({ kind, id, compose = false, api = resourcesApi }: { 
                 aria-label={`Remove ${d.hostname}`}
                 onClick={async () => {
                   if (!window.confirm(`Remove ${d.hostname}?`)) return;
-                  if (await act.runOk(() => api.domains.remove(d.id), "Domain removed")) await list.refresh();
+                  if (await act.runOk(() => api.domains.remove(d.id), "Domain removed")) {
+                    await list.refresh();
+                    askRedeploy("Domain removed");
+                  }
                 }}
               >
                 <Trash2Icon aria-hidden="true" />
@@ -395,7 +400,20 @@ export function DomainsTab({ kind, id, compose = false, api = resourcesApi }: { 
           </li>
         ))}
       </ul>
-      {dialog && <DomainDialog kind={kind} id={id} compose={compose} domain={dialog.domain} api={api} onClose={() => setDialog(null)} onSaved={() => void list.refresh()} />}
+      {dialog && (
+        <DomainDialog
+          kind={kind}
+          id={id}
+          compose={compose}
+          domain={dialog.domain}
+          api={api}
+          onClose={() => setDialog(null)}
+          onSaved={() => {
+            void list.refresh();
+            askRedeploy(dialog.domain ? "Domain updated" : "Domain added");
+          }}
+        />
+      )}
     </div>
   );
 }

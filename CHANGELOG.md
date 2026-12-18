@@ -4,6 +4,22 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-18
+
+Update with *Update to 0.2.5* in Settings or `aethera update`. No database migration and no agent protocol change.
+
+### Added
+- **A "Redeploy to apply" prompt after saving settings that only take effect on the next deployment.** Ports, environment variables, volumes, domains, a service's version, resource limits, priority, strategy and restart policy, the health check, the tag and pull policy of an application's Docker image and custom labels are written to the configuration at once but reach the container only when it is created again. Saving them gave no hint of that, so a published port (5432 on a Postgres service, say) stayed closed until someone redeployed on their own. The application and service pages now ask *Later* or *Redeploy now* after a successful save; *Redeploy now* starts the deployment and opens it. For a service the dialog also says that open connections are dropped and that the data in its volumes is kept. Nothing is asked for an application or service that has never been deployed, after a failed save, or when the save changed nothing. The Git, Dockerfile and compose source settings, the build server and *Make primary* do not ask yet.
+
+### Fixed
+- The **Copy** button in dialogs such as *Reveal* on an environment variable (a service's `POSTGRES_PASSWORD`, for instance) copied nothing when the panel is served over plain http, yet still said "Copied". It copies now, and says "Copied" only when the whole text was selected for the copy. (#51)
+
+### Security
+- The ASP.NET Core and Entity Framework Core packages move from 10.0.15 to 10.0.16. Two ASP.NET Core denial-of-service advisories (GHSA-47j5-f64q-w7xc, GHSA-fq9x-gv3c-8fxr) were published against 10.0.15, which 0.2.4 shipped with, and are fixed in 10.0.16.
+
+### Changed
+- Dependency updates: the API reference UI (Scalar.AspNetCore) from 2.21.0 to 3.4.3, the Docker CLI in the updater image from 28 to 29, `gopsutil` in the agent to 4.26.11, and routine NuGet and npm updates (StackExchange.Redis 3.5.0, the Npgsql EF Core provider 10.0.4, the AWS SDK for S3 4.1.4, lucide-react 1.86 and others).
+
 ## [0.2.4] - 2026-11-27
 
 Update with *Update to 0.2.4* in Settings or `aethera update`. The database migration runs when the control plane starts. Nothing changes at sign-in until someone turns two-factor authentication on.

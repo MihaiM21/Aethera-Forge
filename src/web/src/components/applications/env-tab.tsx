@@ -3,6 +3,7 @@
 import * as React from "react";
 import { EyeIcon, EyeOffIcon, KeyRoundIcon, PlusIcon, Trash2Icon, UploadIcon } from "lucide-react";
 import { FormError, SaveButton, useAction } from "@/components/resources/form";
+import { useRedeployPrompt } from "@/components/resources/redeploy-prompt";
 import { CopyButton, ErrorPanel, SectionTitle } from "@/components/servers/common";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -179,15 +180,29 @@ function RevealDialog({ env, api, onClose }: { env: EnvVar; api: ResourcesApi; o
   );
 }
 
-/** Environment variables of an application or service. Secret values are masked: the API never returns them. */
+type EnvForm = { key: string; value: string; secret: boolean; build: boolean; runtime: boolean; preview: boolean };
+
+/** An edit that sends nothing new (same flags, same plain value, no new secret value) does not change what the container gets. */
+function sameEnv(e: EnvVar, v: EnvForm, kind: WorkloadKind): boolean {
+  return (
+    e.isBuildTime === v.build &&
+    e.isRuntime === v.runtime &&
+    (kind !== "applications" || (e.isPreview ?? false) === v.preview) &&
+    (e.isSecret ? v.value === "" : (e.value ?? "") === v.value)
+  );
+}
+
+/** Environment variables of an application or service. Secret values are masked: the API never returns them. Changes reach the container on the next deployment. */
 export function EnvTab({ kind, id, slug, api = resourcesApi }: { kind: WorkloadKind; id: string; slug: string; api?: ResourcesApi }) {
   const list = usePolled((signal) => api.envVars.list(kind, id, { signal }), `env:${id}`, { intervalMs: null });
   const [editing, setEditing] = React.useState<EnvVar | "new" | null>(null);
   const [importing, setImporting] = React.useState(false);
   const [revealing, setRevealing] = React.useState<EnvVar | null>(null);
   const act = useAction();
+  const askRedeploy = useRedeployPrompt();
 
-  async function save(v: { key: string; value: string; secret: boolean; build: boolean; runtime: boolean; preview: boolean }): Promise<boolean> {
+  async function save(v: EnvForm): Promise<boolean> {
+    const edited = editing && editing !== "new" ? editing : null;
     if (editing && editing !== "new") {
       const body: Record<string, unknown> = { isBuildTime: v.build, isRuntime: v.runtime };
       if (kind === "applications") body.isPreview = v.preview;
@@ -202,6 +217,8 @@ export function EnvTab({ kind, id, slug, api = resourcesApi }: { kind: WorkloadK
       await api.envVars.create(kind, id, { key: v.key, value: v.value, isBuildTime: v.build, isRuntime: v.runtime, isPreview: v.preview || undefined });
     }
     await list.refresh();
+    if (!edited) askRedeploy("Variable added");
+    else if (!sameEnv(edited, v, kind)) askRedeploy("Variable saved");
     return true;
   }
 
@@ -274,7 +291,10 @@ export function EnvTab({ kind, id, slug, api = resourcesApi }: { kind: WorkloadK
                       aria-label={`Delete ${v.key}`}
                       onClick={async () => {
                         if (!window.confirm(`Delete ${v.key}?`)) return;
-                        if (await act.runOk(() => api.envVars.remove(kind, id, v.id), `${v.key} deleted`)) await list.refresh();
+                        if (await act.runOk(() => api.envVars.remove(kind, id, v.id), `${v.key} deleted`)) {
+                          await list.refresh();
+                          askRedeploy("Variable deleted");
+                        }
                       }}
                     >
                       <Trash2Icon aria-hidden="true" />
@@ -295,6 +315,7 @@ export function EnvTab({ kind, id, slug, api = resourcesApi }: { kind: WorkloadK
           onImport={async (text) => {
             await api.envVars.importDotenv(kind, id, text);
             await list.refresh();
+            askRedeploy("Variables imported");
             return true;
           }}
         />
