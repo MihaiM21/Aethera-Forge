@@ -31,6 +31,7 @@ import { formatAgo, toNum } from "@/lib/servers/format";
 import { usePolled } from "@/lib/servers/use-polled";
 import { useResourceId } from "@/lib/use-resource-id";
 import { ServicePorts } from "@/components/mesh/service-ports";
+import { RedeployPromptProvider, useRedeployPrompt } from "@/components/resources/redeploy-prompt";
 import { meshApi } from "@/lib/mesh/api";
 import { publishedAddress } from "@/lib/mesh/format";
 import { WorkloadBackupsTab } from "@/components/backups/workload-backups-tab";
@@ -146,11 +147,12 @@ function ServiceLogs({ service, api }: { service: Service; api: ResourcesApi }) 
   );
 }
 
-function ServiceSettings({ service, template, api, onSaved }: { service: Service; template?: ServiceTemplate; api: ResourcesApi; onSaved: () => void }) {
+export function ServiceSettings({ service, template, api, onSaved }: { service: Service; template?: ServiceTemplate; api: ResourcesApi; onSaved: () => void }) {
   const [name, setName] = React.useState(service.name);
   const [version, setVersion] = React.useState(service.templateVersion ?? "");
   const [confirming, setConfirming] = React.useState(false);
   const act = useAction();
+  const askRedeploy = useRedeployPrompt();
   const picked = template?.versions.find((v) => v.version === version);
   const dirty = name.trim() !== service.name || (picked !== undefined && picked.image !== service.image);
   return (
@@ -160,11 +162,16 @@ function ServiceSettings({ service, template, api, onSaved }: { service: Service
         onSubmit={async (e) => {
           e.preventDefault();
           const body: Parameters<ResourcesApi["services"]["update"]>[1] = { name: name.trim() };
-          if (picked && picked.image !== service.image) {
+          const newImage = picked !== undefined && picked.image !== service.image;
+          if (picked && newImage) {
             body.image = picked.image;
             body.templateVersion = picked.version;
           }
-          if (await act.runOk(() => api.services.update(service.id, body), "Service updated")) onSaved();
+          if (await act.runOk(() => api.services.update(service.id, body), "Service updated")) {
+            onSaved();
+            // The running container keeps its old image until the next deployment; a rename alone changes nothing on it.
+            if (newImage) askRedeploy("Version saved");
+          }
         }}
       >
         <SectionTitle index="01">General</SectionTitle>
@@ -281,72 +288,74 @@ export function ServiceDetailView({ api = resourcesApi, id: idProp }: { api?: Re
   const template = templates.data?.find((t) => t.key === s.templateKey);
 
   return (
-    <div className="flex flex-col gap-6">
-      <PageHeader
-        eyebrow={`Service · ${s.templateKey}`}
-        title={
-          <span className="flex flex-wrap items-center gap-3">
-            {s.name}
-            <WorkloadStatusPill status={s.state.status} />
-          </span>
-        }
-        description={<span className="font-mono text-xs">{s.image}</span>}
-        actions={
-          <>
-            <Button variant="outline" onClick={() => run(() => api.services.lifecycle(s.id, "restart"), "Restart queued")} disabled={busy}>
-              <RotateCcwIcon aria-hidden="true" /> Restart
-            </Button>
-            {s.state.status === "stopped" ? (
-              <Button variant="outline" onClick={() => run(() => api.services.lifecycle(s.id, "start"), "Start queued")} disabled={busy}>
-                <PlayIcon aria-hidden="true" /> Start
+    <RedeployPromptProvider kind="services" id={s.id} deployed={s.state.currentDeploymentId != null} api={api}>
+      <div className="flex flex-col gap-6">
+        <PageHeader
+          eyebrow={`Service · ${s.templateKey}`}
+          title={
+            <span className="flex flex-wrap items-center gap-3">
+              {s.name}
+              <WorkloadStatusPill status={s.state.status} />
+            </span>
+          }
+          description={<span className="font-mono text-xs">{s.image}</span>}
+          actions={
+            <>
+              <Button variant="outline" onClick={() => run(() => api.services.lifecycle(s.id, "restart"), "Restart queued")} disabled={busy}>
+                <RotateCcwIcon aria-hidden="true" /> Restart
               </Button>
-            ) : (
-              <Button variant="outline" onClick={() => run(() => api.services.lifecycle(s.id, "stop"), "Stop queued")} disabled={busy}>
-                <SquareIcon aria-hidden="true" /> Stop
+              {s.state.status === "stopped" ? (
+                <Button variant="outline" onClick={() => run(() => api.services.lifecycle(s.id, "start"), "Start queued")} disabled={busy}>
+                  <PlayIcon aria-hidden="true" /> Start
+                </Button>
+              ) : (
+                <Button variant="outline" onClick={() => run(() => api.services.lifecycle(s.id, "stop"), "Stop queued")} disabled={busy}>
+                  <SquareIcon aria-hidden="true" /> Stop
+                </Button>
+              )}
+              <Button
+                onClick={async () => {
+                  const d = await act.run(() => api.services.deploy(s.id));
+                  if (d) navigateTo(`/deployments/${encodeURIComponent(d.id)}`);
+                }}
+                disabled={busy}
+              >
+                <RocketIcon aria-hidden="true" /> {s.state.currentDeploymentId ? "Redeploy" : "Deploy"}
               </Button>
-            )}
-            <Button
-              onClick={async () => {
-                const d = await act.run(() => api.services.deploy(s.id));
-                if (d) navigateTo(`/deployments/${encodeURIComponent(d.id)}`);
-              }}
-              disabled={busy}
-            >
-              <RocketIcon aria-hidden="true" /> {s.state.currentDeploymentId ? "Redeploy" : "Deploy"}
-            </Button>
-          </>
-        }
-      />
-      <FormError message={act.error} />
-      {s.state.status === "failed" && s.state.statusReason && (
-        <div role="alert" className="border border-danger/60 bg-danger-soft px-4 py-3 text-sm">
-          <p className="font-medium text-danger">The service is failing</p>
-          <p className="text-xs text-muted-foreground">{s.state.statusReason}</p>
-        </div>
-      )}
-      <Tabs value={tab} onValueChange={onTab}>
-        <TabsList className="overflow-x-auto" aria-label="Service sections">
-          {SERVICE_TABS.map((t) => (
-            <TabsTrigger key={t} value={t}>
-              {TAB_LABEL[t]}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-        <TabsContent value="overview">
-          <Overview service={s} api={api} />
-        </TabsContent>
-        <TabsContent value="deployments">
-          {tab === "deployments" && <ServiceDeployments service={s} api={api} />}
-        </TabsContent>
-        <TabsContent value="logs">{tab === "logs" && <ServiceLogs service={s} api={api} />}</TabsContent>
-        <TabsContent value="environment">{tab === "environment" && <EnvTab kind="services" id={s.id} slug={s.slug} api={api} />}</TabsContent>
-        <TabsContent value="domains">{tab === "domains" && <DomainsTab kind="services" id={s.id} api={api} />}</TabsContent>
-        <TabsContent value="storage">{tab === "storage" && <StorageTab kind="services" id={s.id} api={api} />}</TabsContent>
-        <TabsContent value="backups">{tab === "backups" && <WorkloadBackupsTab kind="services" id={s.id} name={s.name} />}</TabsContent>
-        <TabsContent value="tasks">{tab === "tasks" && <ScheduledTasksTab kind="services" id={s.id} />}</TabsContent>
-        <TabsContent value="settings">{tab === "settings" && <ServiceSettings service={s} template={template} api={api} onSaved={() => void svc.refresh()} />}</TabsContent>
-      </Tabs>
-    </div>
+            </>
+          }
+        />
+        <FormError message={act.error} />
+        {s.state.status === "failed" && s.state.statusReason && (
+          <div role="alert" className="border border-danger/60 bg-danger-soft px-4 py-3 text-sm">
+            <p className="font-medium text-danger">The service is failing</p>
+            <p className="text-xs text-muted-foreground">{s.state.statusReason}</p>
+          </div>
+        )}
+        <Tabs value={tab} onValueChange={onTab}>
+          <TabsList className="overflow-x-auto" aria-label="Service sections">
+            {SERVICE_TABS.map((t) => (
+              <TabsTrigger key={t} value={t}>
+                {TAB_LABEL[t]}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+          <TabsContent value="overview">
+            <Overview service={s} api={api} />
+          </TabsContent>
+          <TabsContent value="deployments">
+            {tab === "deployments" && <ServiceDeployments service={s} api={api} />}
+          </TabsContent>
+          <TabsContent value="logs">{tab === "logs" && <ServiceLogs service={s} api={api} />}</TabsContent>
+          <TabsContent value="environment">{tab === "environment" && <EnvTab kind="services" id={s.id} slug={s.slug} api={api} />}</TabsContent>
+          <TabsContent value="domains">{tab === "domains" && <DomainsTab kind="services" id={s.id} api={api} />}</TabsContent>
+          <TabsContent value="storage">{tab === "storage" && <StorageTab kind="services" id={s.id} api={api} />}</TabsContent>
+          <TabsContent value="backups">{tab === "backups" && <WorkloadBackupsTab kind="services" id={s.id} name={s.name} />}</TabsContent>
+          <TabsContent value="tasks">{tab === "tasks" && <ScheduledTasksTab kind="services" id={s.id} />}</TabsContent>
+          <TabsContent value="settings">{tab === "settings" && <ServiceSettings service={s} template={template} api={api} onSaved={() => void svc.refresh()} />}</TabsContent>
+        </Tabs>
+      </div>
+    </RedeployPromptProvider>
   );
 }
 

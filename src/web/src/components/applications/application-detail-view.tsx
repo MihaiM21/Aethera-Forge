@@ -29,6 +29,7 @@ import { usePolled } from "@/lib/servers/use-polled";
 import { useResourceId } from "@/lib/use-resource-id";
 import { BuildTab, HealthTab, NetworkingTab, ResourcesTab, SettingsTab } from "./config-tabs";
 import { DomainsTab, CertBadge, DnsBadge } from "./domains-tab";
+import { RedeployPromptProvider } from "@/components/resources/redeploy-prompt";
 import { EnvTab } from "./env-tab";
 import { StorageTab } from "./storage-tab";
 import { navigateTo } from "@/lib/navigate";
@@ -312,85 +313,87 @@ export function ApplicationDetailView({ api = resourcesApi, servers = serversApi
   const goToDeployment = (depId: string) => navigateTo(`/deployments/${encodeURIComponent(depId)}`);
 
   return (
-    <div className="flex flex-col gap-6">
-      <PageHeader
-        eyebrow="Application"
-        title={
-          <span className="flex flex-wrap items-center gap-3">
-            {a.name}
-            <WorkloadStatusPill status={a.state.status} />
-          </span>
-        }
-        description={
-          <span className="font-mono text-xs">
-            {sourceLabel(a)} · {a.slug}
-          </span>
-        }
-        actions={
-          <>
-            <Button variant="outline" onClick={() => run(() => api.applications.lifecycle(a.id, "restart"), "Restart queued")} disabled={act.pending || deploying}>
-              <RotateCcwIcon aria-hidden="true" /> Restart
-            </Button>
-            {a.state.desiredState === "stopped" || a.state.status === "stopped" ? (
-              <Button variant="outline" onClick={() => run(() => api.applications.lifecycle(a.id, "start"), "Start queued")} disabled={act.pending || deploying}>
-                <PlayIcon aria-hidden="true" /> Start
+    <RedeployPromptProvider kind="applications" id={a.id} deployed={a.state.currentDeploymentId != null} api={api}>
+      <div className="flex flex-col gap-6">
+        <PageHeader
+          eyebrow="Application"
+          title={
+            <span className="flex flex-wrap items-center gap-3">
+              {a.name}
+              <WorkloadStatusPill status={a.state.status} />
+            </span>
+          }
+          description={
+            <span className="font-mono text-xs">
+              {sourceLabel(a)} · {a.slug}
+            </span>
+          }
+          actions={
+            <>
+              <Button variant="outline" onClick={() => run(() => api.applications.lifecycle(a.id, "restart"), "Restart queued")} disabled={act.pending || deploying}>
+                <RotateCcwIcon aria-hidden="true" /> Restart
               </Button>
-            ) : (
-              <Button variant="outline" onClick={() => run(() => api.applications.lifecycle(a.id, "stop"), "Stop queued")} disabled={act.pending || deploying}>
-                <SquareIcon aria-hidden="true" /> Stop
+              {a.state.desiredState === "stopped" || a.state.status === "stopped" ? (
+                <Button variant="outline" onClick={() => run(() => api.applications.lifecycle(a.id, "start"), "Start queued")} disabled={act.pending || deploying}>
+                  <PlayIcon aria-hidden="true" /> Start
+                </Button>
+              ) : (
+                <Button variant="outline" onClick={() => run(() => api.applications.lifecycle(a.id, "stop"), "Stop queued")} disabled={act.pending || deploying}>
+                  <SquareIcon aria-hidden="true" /> Stop
+                </Button>
+              )}
+              <Button
+                onClick={async () => {
+                  const d = await act.run(() => api.applications.deploy(a.id));
+                  if (d) goToDeployment(d.id);
+                }}
+                disabled={act.pending}
+              >
+                <RocketIcon aria-hidden="true" /> Deploy
               </Button>
-            )}
-            <Button
-              onClick={async () => {
-                const d = await act.run(() => api.applications.deploy(a.id));
-                if (d) goToDeployment(d.id);
-              }}
-              disabled={act.pending}
-            >
-              <RocketIcon aria-hidden="true" /> Deploy
-            </Button>
-          </>
-        }
-      />
-      <FormError message={act.error} />
-      {a.state.status === "failed" && a.state.statusReason && (
-        <div role="alert" className="border border-danger/60 bg-danger-soft px-4 py-3 text-sm">
-          <p className="font-medium text-danger">The application is failing</p>
-          <p className="text-xs text-muted-foreground">{a.state.statusReason}</p>
-        </div>
-      )}
-      {a.state.currentDeploymentId == null && deploying && <Badge tone="info">first deployment in progress</Badge>}
+            </>
+          }
+        />
+        <FormError message={act.error} />
+        {a.state.status === "failed" && a.state.statusReason && (
+          <div role="alert" className="border border-danger/60 bg-danger-soft px-4 py-3 text-sm">
+            <p className="font-medium text-danger">The application is failing</p>
+            <p className="text-xs text-muted-foreground">{a.state.statusReason}</p>
+          </div>
+        )}
+        {a.state.currentDeploymentId == null && deploying && <Badge tone="info">first deployment in progress</Badge>}
 
-      <Tabs value={tab} onValueChange={onTab}>
-        <TabsList className="overflow-x-auto" aria-label="Application sections">
-          {APP_TABS.map((t) => (
-            <TabsTrigger key={t} value={t}>
-              {TAB_LABEL[t]}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-        <TabsContent value="overview">
-          <OverviewTab app={a} api={api} onChanged={() => void app.refresh()} />
-        </TabsContent>
-        <TabsContent value="deployments">
-          <DeploymentsTab app={a} api={api} onRollback={() => setRollback(true)} />
-        </TabsContent>
-        <TabsContent value="logs">{tab === "logs" && <LogsTab app={a} api={api} />}</TabsContent>
-        <TabsContent value="environment">{tab === "environment" && <EnvTab kind="applications" id={a.id} slug={a.slug} api={api} />}</TabsContent>
-        <TabsContent value="domains">{tab === "domains" && <DomainsTab kind="applications" id={a.id} compose={a.sourceKind === "compose"} api={api} />}</TabsContent>
-        <TabsContent value="storage">{tab === "storage" && <StorageTab kind="applications" id={a.id} api={api} />}</TabsContent>
-        <TabsContent value="networking">{tab === "networking" && <NetworkingTab app={a} api={api} onSaved={() => void app.refresh()} />}</TabsContent>
-        <TabsContent value="resources">{tab === "resources" && <ResourcesTab app={a} api={api} onSaved={() => void app.refresh()} />}</TabsContent>
-        <TabsContent value="build">{tab === "build" && <BuildTab app={a} api={api} onSaved={() => void app.refresh()} />}</TabsContent>
-        <TabsContent value="backups">{tab === "backups" && <WorkloadBackupsTab kind="applications" id={a.id} name={a.name} />}</TabsContent>
-        <TabsContent value="tasks">{tab === "tasks" && <ScheduledTasksTab kind="applications" id={a.id} />}</TabsContent>
-        <TabsContent value="previews">{tab === "previews" && <PreviewsTab applicationId={a.id} />}</TabsContent>
-        <TabsContent value="health">{tab === "health" && <HealthTab app={a} api={api} onSaved={() => void app.refresh()} />}</TabsContent>
-        <TabsContent value="settings">{tab === "settings" && <SettingsTab app={a} api={api} servers={servers} onSaved={() => void app.refresh()} />}</TabsContent>
-      </Tabs>
+        <Tabs value={tab} onValueChange={onTab}>
+          <TabsList className="overflow-x-auto" aria-label="Application sections">
+            {APP_TABS.map((t) => (
+              <TabsTrigger key={t} value={t}>
+                {TAB_LABEL[t]}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+          <TabsContent value="overview">
+            <OverviewTab app={a} api={api} onChanged={() => void app.refresh()} />
+          </TabsContent>
+          <TabsContent value="deployments">
+            <DeploymentsTab app={a} api={api} onRollback={() => setRollback(true)} />
+          </TabsContent>
+          <TabsContent value="logs">{tab === "logs" && <LogsTab app={a} api={api} />}</TabsContent>
+          <TabsContent value="environment">{tab === "environment" && <EnvTab kind="applications" id={a.id} slug={a.slug} api={api} />}</TabsContent>
+          <TabsContent value="domains">{tab === "domains" && <DomainsTab kind="applications" id={a.id} compose={a.sourceKind === "compose"} api={api} />}</TabsContent>
+          <TabsContent value="storage">{tab === "storage" && <StorageTab kind="applications" id={a.id} api={api} />}</TabsContent>
+          <TabsContent value="networking">{tab === "networking" && <NetworkingTab app={a} api={api} onSaved={() => void app.refresh()} />}</TabsContent>
+          <TabsContent value="resources">{tab === "resources" && <ResourcesTab app={a} api={api} onSaved={() => void app.refresh()} />}</TabsContent>
+          <TabsContent value="build">{tab === "build" && <BuildTab app={a} api={api} onSaved={() => void app.refresh()} />}</TabsContent>
+          <TabsContent value="backups">{tab === "backups" && <WorkloadBackupsTab kind="applications" id={a.id} name={a.name} />}</TabsContent>
+          <TabsContent value="tasks">{tab === "tasks" && <ScheduledTasksTab kind="applications" id={a.id} />}</TabsContent>
+          <TabsContent value="previews">{tab === "previews" && <PreviewsTab applicationId={a.id} />}</TabsContent>
+          <TabsContent value="health">{tab === "health" && <HealthTab app={a} api={api} onSaved={() => void app.refresh()} />}</TabsContent>
+          <TabsContent value="settings">{tab === "settings" && <SettingsTab app={a} api={api} servers={servers} onSaved={() => void app.refresh()} />}</TabsContent>
+        </Tabs>
 
-      <RollbackDialog applicationId={a.id} currentDeploymentId={a.state.currentDeploymentId} open={rollback} onOpenChange={setRollback} onStarted={(d) => goToDeployment(d.id)} api={api} />
-    </div>
+        <RollbackDialog applicationId={a.id} currentDeploymentId={a.state.currentDeploymentId} open={rollback} onOpenChange={setRollback} onStarted={(d) => goToDeployment(d.id)} api={api} />
+      </div>
+    </RedeployPromptProvider>
   );
 }
 
