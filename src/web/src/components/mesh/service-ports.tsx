@@ -3,6 +3,7 @@
 import * as React from "react";
 import { BindScopeSelect, PrivateNetworkNote } from "@/components/mesh/bind-scope";
 import { FormError, SaveButton, numOrUndef, useAction } from "@/components/resources/form";
+import { useRedeployAfterSave } from "@/components/resources/redeploy-prompt";
 import { SectionTitle } from "@/components/servers/common";
 import { Input } from "@/components/ui/input";
 import { resourcesApi, type ResourcesApi } from "@/lib/resources/api";
@@ -13,9 +14,14 @@ import { toNum } from "@/lib/servers/format";
 
 type Row = { containerPort: number; protocol: "tcp" | "udp"; isHttp: boolean; published: string; scope: PortBindScope };
 
+/** What a save would change on the server: the scope only counts for a published port. */
+const signature = (rows: Row[]) => JSON.stringify(rows.map((r) => [r.containerPort, r.protocol, r.published.trim(), r.published.trim() ? r.scope : ""]));
+
 /**
  * The ports of a service on the server: whether and where each listens. A database that other servers use listens on the private network
  * (ADR 0012); the connection info of the service then shows `<private address>:<port>`.
+ *
+ * Ports only reach the container when it is created, so a change ends in a prompt to redeploy (the page's RedeployPromptProvider).
  */
 export function ServicePorts({ service, api = resourcesApi, onSaved }: { service: Service; api?: ResourcesApi; onSaved: () => void }) {
   const [rows, setRows] = React.useState<Row[]>(() =>
@@ -28,6 +34,7 @@ export function ServicePorts({ service, api = resourcesApi, onSaved }: { service
     })),
   );
   const act = useAction();
+  const redeployAfterSave = useRedeployAfterSave(signature(rows), "Ports saved");
   const update = (i: number, patch: Partial<Row>) => setRows((r) => r.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   if (rows.length === 0) return null;
   return (
@@ -39,7 +46,10 @@ export function ServicePorts({ service, api = resourcesApi, onSaved }: { service
           const published = numOrUndef(r.published);
           return { containerPort: r.containerPort, protocol: r.protocol, isHttp: r.isHttp, publishedPort: published, bindScope: published === undefined ? undefined : r.scope };
         });
-        if (await act.runOk(() => api.services.update(service.id, { runtime: { ports } }), "Ports saved")) onSaved();
+        if (await act.runOk(() => api.services.update(service.id, { runtime: { ports } }), "Ports saved")) {
+          onSaved();
+          redeployAfterSave();
+        }
       }}
     >
       <SectionTitle index="02">Ports on the server</SectionTitle>

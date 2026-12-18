@@ -3,6 +3,7 @@
 import * as React from "react";
 import { HardDriveIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { FormError, SaveButton, useAction, fieldError } from "@/components/resources/form";
+import { useRedeployPrompt } from "@/components/resources/redeploy-prompt";
 import { ErrorPanel, SectionTitle } from "@/components/servers/common";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -71,6 +72,7 @@ export function StorageTab({ kind, id, api = resourcesApi }: { kind: WorkloadKin
   const list = usePolled((signal) => api.volumes.list(kind, id, { signal }), `volumes:${id}`, { intervalMs: null });
   const [adding, setAdding] = React.useState(false);
   const act = useAction();
+  const askRedeploy = useRedeployPrompt();
   const rows = list.data?.items ?? [];
   return (
     <div className="flex flex-col gap-4">
@@ -104,7 +106,10 @@ export function StorageTab({ kind, id, api = resourcesApi }: { kind: WorkloadKin
                 aria-label={`Remove ${v.name}`}
                 onClick={async () => {
                   if (!window.confirm(`Remove the volume entry ${v.name}? The data on the server is kept.`)) return;
-                  if (await act.runOk(() => api.volumes.remove(v.id), "Volume removed")) await list.refresh();
+                  if (await act.runOk(() => api.volumes.remove(v.id), "Volume removed")) {
+                    await list.refresh();
+                    askRedeploy("Volume removed");
+                  }
                 }}
               >
                 <Trash2Icon aria-hidden="true" />
@@ -113,7 +118,10 @@ export function StorageTab({ kind, id, api = resourcesApi }: { kind: WorkloadKin
           </li>
         ))}
       </ul>
-      {adding && <AddVolumeDialog kind={kind} id={id} api={api} onClose={() => setAdding(false)} onAdded={() => void list.refresh()} />}
+      {adding && <AddVolumeDialog kind={kind} id={id} api={api} onClose={() => setAdding(false)} onAdded={() => {
+        void list.refresh();
+        askRedeploy("Volume added");
+      }} />}
     </div>
   );
 }

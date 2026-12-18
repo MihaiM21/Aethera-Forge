@@ -4,6 +4,7 @@ import * as React from "react";
 import { CopyIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { BindScopeSelect, PrivateNetworkNote } from "@/components/mesh/bind-scope";
 import { FormError, SaveButton, fieldError, numOrUndef, useAction } from "@/components/resources/form";
+import { useRedeployAfterSave } from "@/components/resources/redeploy-prompt";
 import { parseScope } from "@/lib/mesh/format";
 import type { PortBindScope } from "@/lib/mesh/types";
 import { CopyButton, ErrorPanel, SectionTitle } from "@/components/servers/common";
@@ -36,8 +37,10 @@ const nz = (v: string) => (v.trim() ? v.trim() : null);
 /** PATCH helper: sends only the changed section, keeps merge-patch semantics of the API. */
 function usePatch(api: ResourcesApi, app: Application, onSaved: () => void) {
   const act = useAction();
-  const save = async (body: Parameters<ResourcesApi["applications"]["update"]>[1], msg = "Saved") => {
-    if (await act.runOk(() => api.applications.update(app.id, body), msg)) onSaved();
+  const save = async (body: Parameters<ResourcesApi["applications"]["update"]>[1], msg = "Saved"): Promise<boolean> => {
+    const ok = await act.runOk(() => api.applications.update(app.id, body), msg);
+    if (ok) onSaved();
+    return ok;
   };
   return { act, save };
 }
@@ -46,23 +49,30 @@ function usePatch(api: ResourcesApi, app: Application, onSaved: () => void) {
 
 type PortRow = { id: number; port: string; protocol: "tcp" | "udp"; published: string; http: boolean; scope: PortBindScope };
 
+/** What a save would change on the server: the scope only counts for a published port, rows without a port are dropped. */
+const portsSignature = (rows: PortRow[]) =>
+  JSON.stringify(rows.filter((r) => r.port.trim()).map((r) => [Number(r.port), r.protocol, r.published.trim(), r.published.trim() ? r.scope : "", r.http]));
+
+/** Ports only reach the container when it is created, so a change ends in a prompt to redeploy (the page's RedeployPromptProvider). */
 export function NetworkingTab({ app, api = resourcesApi, onSaved }: Props) {
   const next = React.useRef(1000);
   const [rows, setRows] = React.useState<PortRow[]>(() =>
     app.runtime.ports.map((p, i) => ({ id: i, port: str(p.containerPort), protocol: p.protocol === "udp" ? "udp" : "tcp", published: str(p.publishedPort), http: p.isHttp, scope: parseScope(p.bindScope) })),
   );
   const { act, save } = usePatch(api, app, onSaved);
+  const redeployAfterSave = useRedeployAfterSave(portsSignature(rows), "Ports saved");
   const update = (id: number, patch: Partial<PortRow>) => setRows((r) => r.map((x) => (x.id === id ? { ...x, ...patch } : x)));
   return (
     <form
       className="grid max-w-3xl gap-5"
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault();
-        void save({
+        const ok = await save({
           runtime: {
             ports: rows.filter((r) => r.port.trim()).map((r) => ({ containerPort: Number(r.port), protocol: r.protocol, publishedPort: numOrUndef(r.published), bindScope: numOrUndef(r.published) === undefined ? undefined : r.scope, isHttp: r.http })),
           },
         });
+        if (ok) redeployAfterSave();
       }}
     >
       <SectionTitle index="01">Ports</SectionTitle>
@@ -149,6 +159,7 @@ export function ResourcesTab({ app, api = resourcesApi, servers = serversApi, on
   const [strategy, setStrategy] = React.useState(app.runtime.strategy);
   const [restart, setRestart] = React.useState(app.runtime.restartPolicy);
   const { act, save } = usePatch(api, app, onSaved);
+  const redeployAfterSave = useRedeployAfterSave(JSON.stringify([priority, cpu.trim(), cpuRes.trim(), mem.trim(), memRes.trim(), pids.trim(), strategy, restart]), "Resource settings saved");
   const mb = (v: string) => (v.trim() ? Math.round(Number(v) * MIB) : null);
   return (
     <form
@@ -162,7 +173,7 @@ export function ResourcesTab({ app, api = resourcesApi, servers = serversApi, on
             priority,
             resources: { cpuLimitCores: numOrUndef(cpu) ?? null, cpuReservationCores: numOrUndef(cpuRes) ?? null, memoryLimitBytes: mb(mem), memoryReservationBytes: mb(memRes), pidsLimit: numOrUndef(pids) ?? null },
           } as RuntimeRequest,
-        });
+        }).then((ok) => ok && redeployAfterSave());
       }}
     >
       <SectionTitle index="01">Limits</SectionTitle>
@@ -235,6 +246,7 @@ export function HealthTab({ app, api = resourcesApi, onSaved }: Props) {
   const [retries, setRetries] = React.useState(str(h.retries));
   const [start, setStart] = React.useState(str(h.startPeriodSeconds));
   const { act, save } = usePatch(api, app, onSaved);
+  const redeployAfterSave = useRedeployAfterSave(JSON.stringify([type, path.trim(), port.trim(), interval.trim(), timeout.trim(), retries.trim(), start.trim()]), "Health check saved");
   return (
     <form
       className="grid max-w-3xl gap-5"
@@ -252,7 +264,7 @@ export function HealthTab({ app, api = resourcesApi, onSaved }: Props) {
               startPeriodSeconds: numOrUndef(start),
             },
           } as RuntimeRequest,
-        });
+        }).then((ok) => ok && redeployAfterSave());
       }}
     >
       <SectionTitle index="01">Health check</SectionTitle>
@@ -508,11 +520,12 @@ export function BuildTab({ app, api = resourcesApi, servers = serversApi, onSave
   const [pullPolicy, setPullPolicy] = React.useState<string>(app.image?.pullPolicy ?? "always");
   const [compose, setCompose] = React.useState(app.compose?.inlineContent ?? "");
   const { act, save } = usePatch(api, app, onSaved);
+  const redeployAfterImageSave = useRedeployAfterSave(JSON.stringify([image.trim(), tag.trim(), pullPolicy]), "Image settings saved");
   const engine = b?.engine ?? "";
 
   if (app.sourceKind === "dockerImage") {
     return (
-      <form className="grid max-w-3xl gap-5" onSubmit={(e) => { e.preventDefault(); void save({ image: { image: image.trim(), tag: tag.trim(), pullPolicy } }); }}>
+      <form className="grid max-w-3xl gap-5" onSubmit={(e) => { e.preventDefault(); void save({ image: { image: image.trim(), tag: tag.trim(), pullPolicy } }).then((ok) => ok && redeployAfterImageSave()); }}>
         <SectionTitle index="01">Image</SectionTitle>
         <div className="grid gap-4 sm:grid-cols-3">
           <Field label="Image" className="sm:col-span-2" error={fieldError(act.fields, "image")}>{(c) => <Input {...c} className="font-mono" value={image} onChange={(e) => setImage(e.target.value)} />}</Field>
@@ -680,6 +693,7 @@ export function CustomLabelsEditor({ app, api = resourcesApi, onSaved }: Props) 
   const [rows, setRows] = React.useState<LabelRow[]>(initial.map(([key, value], i) => ({ id: i + 1, key, value })));
   const { act, save } = usePatch(api, app, onSaved);
   const filled = rows.filter((r) => r.key.trim());
+  const redeployAfterSave = useRedeployAfterSave(JSON.stringify(filled.map((r) => [r.key.trim(), r.value]).sort()), "Labels saved");
   const protectedKey = (k: string) => /^(aethera\.|traefik\.docker\.network)/i.test(k.trim());
   const duplicate = new Set(filled.map((r) => r.key.trim())).size !== filled.length;
   const invalid = filled.some((r) => protectedKey(r.key)) || duplicate;
@@ -690,7 +704,7 @@ export function CustomLabelsEditor({ app, api = resourcesApi, onSaved }: Props) 
       aria-label="Custom labels"
       onSubmit={(e) => {
         e.preventDefault();
-        void save({ customLabels: Object.fromEntries(filled.map((r) => [r.key.trim(), r.value])) }, "Labels saved: they apply on the next deployment");
+        void save({ customLabels: Object.fromEntries(filled.map((r) => [r.key.trim(), r.value])) }, "Labels saved: they apply on the next deployment").then((ok) => ok && redeployAfterSave());
       }}
     >
       <SectionTitle index="02">Custom labels</SectionTitle>
