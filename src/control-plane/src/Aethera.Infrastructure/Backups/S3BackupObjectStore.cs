@@ -14,9 +14,12 @@ public sealed record S3Target(string Endpoint, string? Region, string Bucket, st
 /// <summary>The result of <see cref="IBackupObjectStore.TestAsync"/>. <see cref="Error"/> is null on success and never contains credentials.</summary>
 public sealed record StoreTestResult(bool Ok, string? Error);
 
+/// <summary>Metadata for an object listed from a backup store.</summary>
+public sealed record StoredBackupObject(string Key, long SizeBytes, DateTimeOffset LastModified);
+
 /// <summary>
-/// What the control plane does with a store itself (everything else is the agent's job): test a destination, upload Aethera's own database
-/// dump, delete pruned objects (ADR 0010). A seam so API tests need no S3.
+/// What the control plane does with a store itself (everything else is the agent's job): test a destination, upload/download/list Aethera's own
+/// database dump, delete pruned objects (ADR 0010, ADR 0014). A seam so API tests need no S3.
 /// </summary>
 public interface IBackupObjectStore
 {
@@ -24,6 +27,11 @@ public interface IBackupObjectStore
     Task<StoreTestResult> TestAsync(S3Target target, string? pathPrefix, CancellationToken cancellationToken);
 
     Task UploadFileAsync(S3Target target, string key, string path, CancellationToken cancellationToken);
+
+    Task DownloadFileAsync(S3Target target, string key, string path, CancellationToken cancellationToken);
+
+    /// <summary>Lists objects under <paramref name="prefix"/>.</summary>
+    Task<IReadOnlyList<StoredBackupObject>> ListObjectsAsync(S3Target target, string prefix, CancellationToken cancellationToken);
 
     /// <summary>Deletes the objects; a missing object is not an error.</summary>
     Task DeleteAsync(S3Target target, IReadOnlyCollection<string> keys, CancellationToken cancellationToken);
@@ -90,6 +98,45 @@ public sealed class S3BackupObjectStore : IBackupObjectStore
         await transfer.UploadAsync(new TransferUtilityUploadRequest { BucketName = target.Bucket, Key = key, FilePath = path }, cancellationToken);
     }
 
+    public async Task DownloadFileAsync(S3Target target, string key, string path, CancellationToken cancellationToken)
+    {
+        using var client = CreateClient(target);
+        using var response = await client.GetObjectAsync(new GetObjectRequest { BucketName = target.Bucket, Key = key }, cancellationToken);
+        await using var output = File.Create(path);
+        await response.ResponseStream.CopyToAsync(output, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<StoredBackupObject>> ListObjectsAsync(S3Target target, string prefix, CancellationToken cancellationToken)
+    {
+        using var client = CreateClient(target);
+        var results = new List<StoredBackupObject>();
+        string? token = null;
+        do
+        {
+            var request = new ListObjectsV2Request
+            {
+                BucketName = target.Bucket,
+                Prefix = string.IsNullOrEmpty(prefix) ? null : prefix,
+                ContinuationToken = token,
+            };
+            var response = await client.ListObjectsV2Async(request, cancellationToken);
+            if (response.S3Objects is not null)
+            {
+                foreach (var obj in response.S3Objects)
+                {
+                    var modified = obj.LastModified.HasValue
+                        ? new DateTimeOffset(DateTime.SpecifyKind(obj.LastModified.Value.ToUniversalTime(), DateTimeKind.Utc))
+                        : DateTimeOffset.MinValue;
+                    results.Add(new StoredBackupObject(obj.Key, obj.Size ?? 0, modified));
+                }
+            }
+
+            token = response.IsTruncated == true ? response.NextContinuationToken : null;
+        }
+        while (!string.IsNullOrEmpty(token));
+        return results;
+    }
+
     public async Task DeleteAsync(S3Target target, IReadOnlyCollection<string> keys, CancellationToken cancellationToken)
     {
         if (keys.Count == 0) return;
@@ -98,7 +145,7 @@ public sealed class S3BackupObjectStore : IBackupObjectStore
     }
 
     /// <summary>A short, credential-free explanation of what went wrong.</summary>
-    internal static string Describe(Exception ex)
+    public static string Describe(Exception ex)
     {
         var text = ex switch
         {

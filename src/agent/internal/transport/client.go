@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -85,9 +86,13 @@ type Handler interface {
 // Options configure a Client.
 type Options struct {
 	Endpoint string
+	// Endpoints is the ordered list of control plane endpoints to try.
+	// When empty, Endpoint is used.
+	Endpoints []string
 	// TLS builds the client config for each attempt (so renewed certificates
-	// are picked up).
-	TLS     func() (*tls.Config, error)
+	// are picked up). If TLSEndpoint is set, it receives the exact dialed endpoint.
+	TLS         func() (*tls.Config, error)
+	TLSEndpoint func(endpoint string) (*tls.Config, error)
 	Handler Handler
 	Clock   Clock
 	// Rand feeds the backoff jitter (nil = math/rand/v2).
@@ -112,11 +117,33 @@ type Client struct {
 	backoff Backoff
 	log     *slog.Logger
 
-	mu     sync.Mutex
-	cur    *Session
-	epoch  atomic.Uint64
-	skew   atomic.Int64
-	reload chan struct{}
+	mu        sync.Mutex
+	cur       *Session
+	endpoints []string
+	epIdx     int
+	lastOK    string
+	epoch     atomic.Uint64
+	skew      atomic.Int64
+	reload    chan struct{}
+}
+
+func normalizeEndpoints(primary string, eps []string) []string {
+	seen := make(map[string]bool, len(eps)+1)
+	var out []string
+	for _, ep := range eps {
+		ep = strings.TrimSpace(ep)
+		if ep == "" || seen[ep] {
+			continue
+		}
+		seen[ep] = true
+		out = append(out, ep)
+	}
+	if len(out) == 0 {
+		if p := strings.TrimSpace(primary); p != "" {
+			out = []string{p}
+		}
+	}
+	return out
 }
 
 // New creates a client.
@@ -136,7 +163,77 @@ func New(o Options) *Client {
 	if o.TLSRetry <= 0 {
 		o.TLSRetry = TLSRetry
 	}
-	return &Client{o: o, backoff: Backoff{Rand: o.Rand}, log: o.Logger, reload: make(chan struct{}, 1)}
+	eps := normalizeEndpoints(o.Endpoint, o.Endpoints)
+	if o.Endpoint == "" && len(eps) > 0 {
+		o.Endpoint = eps[0]
+	}
+	return &Client{
+		o:         o,
+		backoff:   Backoff{Rand: o.Rand},
+		log:       o.Logger,
+		endpoints: eps,
+		reload:    make(chan struct{}, 1),
+	}
+}
+
+// ActiveEndpoint returns the endpoint that will be dialed next (or is currently active).
+func (c *Client) ActiveEndpoint() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.endpoints) == 0 {
+		return c.o.Endpoint
+	}
+	return c.endpoints[c.epIdx%len(c.endpoints)]
+}
+
+// SetEndpoints updates the endpoint list thread-safely, preserving the current
+// endpoint index if the current endpoint is still present in eps. An empty list
+// is ignored.
+func (c *Client) SetEndpoints(eps []string) {
+	next := normalizeEndpoints("", eps)
+	if len(next) == 0 {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	cur := ""
+	if len(c.endpoints) > 0 {
+		cur = c.endpoints[c.epIdx%len(c.endpoints)]
+	}
+	c.endpoints = next
+	c.epIdx = 0
+	for i, ep := range next {
+		if ep == cur {
+			c.epIdx = i
+			break
+		}
+	}
+	if c.lastOK != "" {
+		found := false
+		for _, ep := range next {
+			if ep == c.lastOK {
+				found = true
+				break
+			}
+		}
+		if !found {
+			c.lastOK = ""
+		}
+	}
+}
+
+func (c *Client) advanceEndpoint() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.endpoints) > 1 {
+		c.epIdx = (c.epIdx + 1) % len(c.endpoints)
+	}
+}
+
+func (c *Client) recordWelcomeEndpoint(ep string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.lastOK = ep
 }
 
 // Control sends on the current session; false when disconnected.
@@ -206,6 +303,9 @@ func (c *Client) Run(ctx context.Context) error {
 		}
 		if out.reloaded {
 			continue
+		}
+		if !out.welcomed {
+			c.advanceEndpoint()
 		}
 		if out.welcomed && c.o.Clock.Now().Sub(out.welcomedAt) >= c.o.HealthyAfter {
 			c.backoff.Reset()
@@ -277,12 +377,19 @@ func (c *Client) dialOptions(tlsCfg *tls.Config) []grpc.DialOption {
 }
 
 func (c *Client) connectOnce(ctx context.Context) (out outcome) {
-	tlsCfg, err := c.o.TLS()
+	ep := c.ActiveEndpoint()
+	var tlsCfg *tls.Config
+	var err error
+	if c.o.TLSEndpoint != nil {
+		tlsCfg, err = c.o.TLSEndpoint(ep)
+	} else {
+		tlsCfg, err = c.o.TLS()
+	}
 	if err != nil {
 		c.log.Error("cannot load credentials", "error", err.Error())
 		return outcome{err: err, tlsFailure: true}
 	}
-	conn, err := grpc.NewClient(c.o.Endpoint, c.dialOptions(tlsCfg)...)
+	conn, err := grpc.NewClient(ep, c.dialOptions(tlsCfg)...)
 	if err != nil {
 		return outcome{err: err}
 	}
@@ -326,6 +433,7 @@ func (c *Client) connectOnce(ctx context.Context) (out outcome) {
 
 	sess := &Session{Welcome: welcome, Skew: skew, Epoch: c.epoch.Add(1), out: NewSender(), boot: now}
 	sess.ctx = sctx
+	c.recordWelcomeEndpoint(ep)
 	c.mu.Lock()
 	c.cur = sess
 	c.mu.Unlock()
@@ -443,4 +551,4 @@ func (c *Client) heartbeats(ctx context.Context, s *Session, interval time.Durat
 var processStart = time.Now()
 
 // String describes the client for logs.
-func (c *Client) String() string { return fmt.Sprintf("agent link to %s", c.o.Endpoint) }
+func (c *Client) String() string { return fmt.Sprintf("agent link to %s", c.ActiveEndpoint()) }

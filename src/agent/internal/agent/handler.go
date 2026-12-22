@@ -2,7 +2,11 @@ package agent
 
 import (
 	"context"
+	"net"
 	"runtime"
+	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -58,6 +62,7 @@ func (h *handler) OnWelcome(s *transport.Session) {
 	}
 	a.disp.SetMaxConcurrent(limit)
 	a.logs.SetLimits(w.GetLogChunkMaxBytes(), w.GetLogInitialWindowBytes())
+	a.applyWelcomeEndpoints(w.GetControlPlaneEndpoints())
 	if a.updater != nil {
 		a.updater.Confirm() // reached Welcome: a freshly installed binary is healthy
 	}
@@ -66,6 +71,56 @@ func (h *handler) OnWelcome(s *transport.Session) {
 	ctx := s.Context()
 	go a.metricsLoop(ctx, s)
 	go a.discoveryLoop(ctx, s)
+}
+
+func (a *Agent) applyWelcomeEndpoints(raw []string) {
+	a.idMu.Lock()
+	defer a.idMu.Unlock()
+	id := a.identity.Load()
+	if id == nil || id.KeepEndpoint || len(raw) == 0 {
+		return
+	}
+	eps := sanitizeEndpoints(raw)
+	if len(eps) == 0 {
+		return
+	}
+	if a.client != nil {
+		a.client.SetEndpoints(eps)
+	}
+	if !slices.Equal(eps, id.Endpoints) || id.Endpoint != eps[0] {
+		next := *id
+		next.Endpoints = eps
+		next.Endpoint = eps[0]
+		if err := a.o.Dir.SaveIdentity(&next); err != nil {
+			a.log.Warn("failed to persist control plane endpoints", "error", err.Error())
+		} else {
+			a.identity.Store(&next)
+		}
+	}
+}
+
+func sanitizeEndpoints(raw []string) []string {
+	seen := make(map[string]bool, len(raw))
+	var out []string
+	for _, ep := range raw {
+		if ep == "" || seen[ep] {
+			continue
+		}
+		if strings.ContainsAny(ep, " \t\r\n@?#/\\") || strings.Contains(ep, "://") {
+			continue
+		}
+		host, portStr, err := net.SplitHostPort(ep)
+		if err != nil || host == "" {
+			continue
+		}
+		port, err := strconv.Atoi(portStr)
+		if err != nil || port < 1 || port > 65535 {
+			continue
+		}
+		seen[ep] = true
+		out = append(out, ep)
+	}
+	return out
 }
 
 func (h *handler) OnControl(s *transport.Session, msg *agentv1.ControlMessage) {

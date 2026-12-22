@@ -160,6 +160,7 @@ export type DestinationDraft = {
   secretAccessKey: string;
   forcePathStyle: boolean;
   isDefault: boolean;
+  backupControlPlane?: boolean;
 };
 
 export function destinationInput(d: DestinationDraft, kind: DestinationKind, editing: boolean): DestinationInput {
@@ -175,6 +176,7 @@ export function destinationInput(d: DestinationDraft, kind: DestinationKind, edi
     ...(d.secretAccessKey ? { secretAccessKey: d.secretAccessKey } : {}),
     forcePathStyle: d.forcePathStyle,
     isDefault: d.isDefault,
+    ...(!editing && d.backupControlPlane !== undefined ? { backupControlPlane: d.backupControlPlane } : {}),
   };
 }
 

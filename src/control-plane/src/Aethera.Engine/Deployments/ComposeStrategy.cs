@@ -32,9 +32,11 @@ public sealed class ComposeStrategy : IDeploymentStrategy
         ComposeOutcome outcome;
         try
         {
+            var pullPolicy = ComposePullPolicyKind.Missing;
+            var forceRecreate = false;
             outcome = await run.ExecuteAsync<ComposeUpCommand, ComposeOutcome>(
-                new ComposeUpCommand(project, PullPolicy: ComposePullPolicyKind.Missing, Build: project.Git is not null, RemoveOrphans: true, Wait: true,
-                    WaitTimeout: run.Plan.ComposeWaitTimeout),
+                new ComposeUpCommand(project, PullPolicy: pullPolicy, Build: project.Git is not null, RemoveOrphans: true, Wait: true,
+                    WaitTimeout: run.Plan.ComposeWaitTimeout, Selective: !forceRecreate && pullPolicy != ComposePullPolicyKind.Always),
                 "compose.up", DeploymentStep.Container, FailureCodes.ContainerFailed, ct);
         }
         catch (DeploymentFailure f) when (f.Code != FailureCodes.ServerUnavailable && !ct.IsCancellationRequested)

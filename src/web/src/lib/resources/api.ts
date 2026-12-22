@@ -18,16 +18,21 @@ import type {
   CreateUserRequest,
   CreateVolumeRequest,
   CreatedApiToken,
+  DeadManSwitch,
+  DeadManSwitchTest,
   Deployment,
   DeploymentListItem,
   DeploymentLogPage,
+  DoctorResponse,
   Domain,
   EnvVar,
   Environment,
+  ExportRecoveryKitRequest,
   GitCredential,
   Job,
   Maintenance,
   MaintenanceReport,
+  MasterKeyConfirmation,
   MoveWorkloadResponse,
   OrganizationRole,
   Page,
@@ -36,6 +41,7 @@ import type {
   ProjectTemplate,
   Registry,
   RegistryTestResult,
+  ResilienceOverview,
   RuntimeLogs,
   Secret,
   Service,
@@ -46,6 +52,8 @@ import type {
   ProxySettings,
   ProxySettingsUpdated,
   UpdateApplicationRequest,
+  UpdateChannel,
+  UpdateDeadManSwitchRequest,
   UpdateProxySettingsRequest,
   UpdateServiceRequest,
   UpdaterState,
@@ -269,6 +277,26 @@ export function createResourcesApi(client: ApiClient) {
       proxySettings: (o: Signal = {}) => client.get<ProxySettings>("/system/proxy-settings", o),
       /** Saves them and applies them to the dashboard server's proxy at once. */
       updateProxySettings: (body: UpdateProxySettingsRequest) => client.put<ProxySettingsUpdated>("/system/proxy-settings", body),
+      /** Active release channel (`stable` or `prerelease`). */
+      updateChannel: (o: Signal = {}) => client.get<UpdateChannel>("/system/update-channel", o),
+      /** Switches the release channel and checks immediately (administrators). */
+      setUpdateChannel: (channel: "stable" | "prerelease") => client.put<UpdateChannel>("/system/update-channel", { channel }),
+      /** Resilience and disaster-recovery readiness overview (administrators). */
+      resilience: (o: Signal = {}) => client.get<ResilienceOverview>("/system/resilience", o),
+      /** Records that an administrator verified an off-host copy of the current master key version. */
+      confirmMasterKey: () => client.post<MasterKeyConfirmation>("/system/master-key/confirm", {}),
+      /** Exports an encrypted ARK1 recovery kit (binary blob; passphrase is never logged). */
+      exportRecoveryKit: (body: ExportRecoveryKitRequest) => client.postBlob("/system/recovery-kit", body),
+      /** Enqueues a restore verification drill against the newest succeeded off-site control-plane backup. */
+      verifyBackupPolicy: () => client.post<Job>("/system/backup-policy/verify", {}),
+      /** Dead-man's switch configuration and last heartbeat status (the secret URL is never returned). */
+      deadManSwitch: (o: Signal = {}) => client.get<DeadManSwitch>("/system/dead-man-switch", o),
+      /** Updates dead-man's switch configuration (administrators). */
+      updateDeadManSwitch: (body: UpdateDeadManSwitchRequest) => client.put<DeadManSwitch>("/system/dead-man-switch", body),
+      /** Sends one dead-man's switch heartbeat now. */
+      testDeadManSwitch: () => client.post<DeadManSwitchTest>("/system/dead-man-switch/test", {}),
+      /** Runs host and control-plane diagnostics (`aethera doctor`). */
+      doctor: (o: Signal = {}) => client.get<DoctorResponse>("/system/doctor", o),
     },
 
     jobs: {

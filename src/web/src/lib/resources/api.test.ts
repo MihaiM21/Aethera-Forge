@@ -87,6 +87,50 @@ describe("resources api client", () => {
     ]);
   });
 
+  it("reaches the ADR 0014 resilience, channel, dead-man's switch and doctor endpoints", async () => {
+    const { api, calls } = setup();
+    await api.system.updateChannel();
+    await api.system.setUpdateChannel("prerelease");
+    await api.system.resilience();
+    await api.system.confirmMasterKey();
+    await api.system.verifyBackupPolicy();
+    await api.system.deadManSwitch();
+    await api.system.updateDeadManSwitch({ enabled: true, intervalSeconds: 60, url: "https://hc-ping.com/abc", clearUrl: false });
+    await api.system.testDeadManSwitch();
+    await api.system.doctor();
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+      "GET /api/v1/system/update-channel",
+      "PUT /api/v1/system/update-channel",
+      "GET /api/v1/system/resilience",
+      "POST /api/v1/system/master-key/confirm",
+      "POST /api/v1/system/backup-policy/verify",
+      "GET /api/v1/system/dead-man-switch",
+      "PUT /api/v1/system/dead-man-switch",
+      "POST /api/v1/system/dead-man-switch/test",
+      "GET /api/v1/system/doctor",
+    ]);
+    expect(calls[1].body).toBe(JSON.stringify({ channel: "prerelease" }));
+  });
+
+  it("exports recovery kit as a blob with CSRF header", async () => {
+    const calls: Call[] = [];
+    const fetchMock = vi.fn(async (input: string, init: RequestInit) => {
+      if (input.endsWith("/auth/csrf")) return new Response(JSON.stringify({ token: "t" }), { status: 200 });
+      calls.push({ url: input, method: String(init.method), body: init.body as string | undefined });
+      return new Response(new Uint8Array([65, 82, 75, 49]), {
+        status: 200,
+        headers: { "content-type": "application/octet-stream", "content-disposition": 'attachment; filename="aethera-recovery-kit.ark"' },
+      });
+    });
+    const api = createResourcesApi(createApiClient({ fetch: fetchMock as unknown as typeof fetch }));
+    const res = await api.system.exportRecoveryKit({ passphrase: "correct-horse-battery", includeS3Credentials: false });
+    expect(res.filename).toBe("aethera-recovery-kit.ark");
+    expect(res.blob.size).toBe(4);
+    expect(calls).toEqual([
+      { url: "/api/v1/system/recovery-kit", method: "POST", body: JSON.stringify({ passphrase: "correct-horse-battery", includeS3Credentials: false }) },
+    ]);
+  });
+
   it("reads the compose file of an application through the inspect endpoint", async () => {
     const { api, calls } = setup();
     await api.applications.composeInspect("a1");

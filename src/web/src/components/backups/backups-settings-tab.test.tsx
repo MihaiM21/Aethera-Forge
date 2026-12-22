@@ -74,9 +74,52 @@ describe("Settings > Backups", () => {
     await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
     expect(create).toHaveBeenCalledWith({
       name: "Turn One R2", kind: "s3", endpoint: "https://abc123.r2.cloudflarestorage.com", region: "auto", bucket: "turn-one-backups", pathPrefix: "aethera",
-      accessKeyId: "AKIA", secretAccessKey: "s3cr3t", forcePathStyle: false, isDefault: false,
+      accessKeyId: "AKIA", secretAccessKey: "s3cr3t", forcePathStyle: false, isDefault: false, backupControlPlane: true,
     });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  }, 30_000);
+
+  it("checks backupControlPlane by default without a policy, lets users opt out, refreshes policy on save, and hides it otherwise", async () => {
+    const create = vi.fn().mockResolvedValue(makeDestination());
+    const policy = vi
+      .fn()
+      .mockResolvedValueOnce(noPolicy)
+      .mockResolvedValue({ policy: makePolicy({ workloadId: null, kind: "controlPlane" }), defaultSchedule: "0 3 * * *" });
+    const list = vi.fn().mockResolvedValueOnce(page([])).mockResolvedValue(page([makeDestination()]));
+    const view = render(<BackupsSettingsTab api={fakeBackups({ destinations: { list, create }, system: { policy } })} />);
+    await screen.findByText(/No backup destination yet/);
+
+    await userEvent.click(screen.getByRole("button", { name: /Add destination/ }));
+    const dialog = await screen.findByRole("dialog");
+    const checkbox = within(dialog).getByLabelText("Back up Aethera's own database here daily (03:00 UTC)");
+    expect(checkbox).toBeChecked();
+
+    await userEvent.selectOptions(within(dialog).getByLabelText("Provider"), "local");
+    expect(within(dialog).queryByLabelText("Back up Aethera's own database here daily (03:00 UTC)")).not.toBeInTheDocument();
+
+    await userEvent.selectOptions(within(dialog).getByLabelText("Provider"), "minio");
+    expect(within(dialog).getByLabelText("Back up Aethera's own database here daily (03:00 UTC)")).toBeChecked();
+    await userEvent.click(within(dialog).getByLabelText("Back up Aethera's own database here daily (03:00 UTC)"));
+    expect(within(dialog).getByLabelText("Back up Aethera's own database here daily (03:00 UTC)")).not.toBeChecked();
+
+    await userEvent.type(within(dialog).getByLabelText("Name"), "Local MinIO");
+    await userEvent.type(within(dialog).getByLabelText("Bucket"), "backups");
+    await userEvent.type(within(dialog).getByLabelText("Access key id"), "k");
+    await userEvent.type(within(dialog).getByLabelText("Secret access key"), "s");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add destination" }));
+
+    await waitFor(() => expect(create).toHaveBeenCalledWith(expect.objectContaining({ backupControlPlane: false })));
+    // Policy section refreshes right away after creating a destination.
+    expect(await screen.findByText("Daily at 03:00 (UTC)")).toBeInTheDocument();
+
+    // When a control-plane policy exists, neither Add nor Edit shows the option.
+    await userEvent.click(screen.getByRole("button", { name: /Add destination/ }));
+    expect(within(await screen.findByRole("dialog")).queryByLabelText(/Back up Aethera's own database/)).not.toBeInTheDocument();
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Edit Turn One R2" }));
+    expect(within(await screen.findByRole("dialog")).queryByLabelText(/Back up Aethera's own database/)).not.toBeInTheDocument();
+    view.unmount();
   }, 30_000);
 
   it("the other presets fill their own endpoints and MinIO asks for path-style addressing", async () => {
@@ -167,6 +210,7 @@ describe("Settings > Backups", () => {
     expect(await screen.findByText("Daily at 03:00 (UTC)")).toBeInTheDocument();
     expect(screen.getByText("last: failed")).toBeInTheDocument();
     expect(screen.getByText(/to Turn One R2 · 7 daily · 4 weekly · 6 monthly/)).toBeInTheDocument();
+    expect(screen.getByText(/sudo aethera recover --kit <file> --from-s3/)).toBeInTheDocument();
     expect(screen.getByText(/aethera backup-decrypt backup\.pgdump\.aeb backup\.dump/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /Back up now/ }));
     await waitFor(() => expect(run).toHaveBeenCalledWith("pol-1"));

@@ -239,6 +239,7 @@ public class ComposeAndRollbackRunnerTests
         Assert.Equal(DeploymentRunResult.Running, await Runner(t).RunAsync(d, plan, (_, _) => Task.CompletedTask, default));
         Assert.Equal(["network.create", "network.create", "compose.up"], t.Names);
         Assert.True(seen.OfType<ComposeUpCommand>().Single().Build);
+        Assert.True(seen.OfType<ComposeUpCommand>().Single().Selective);
         Assert.Equal("abc123def", d.CommitSha);
 
         var inline = Started();
@@ -246,6 +247,7 @@ public class ComposeAndRollbackRunnerTests
         var t2 = new T(c => { if (c is ComposeUpCommand u) up.Add(u); return c is ComposeUpCommand ? new ComposeOutcome("p", [Svc("web", ContainerRunState.Running)]) : null; });
         await Runner(t2).RunAsync(inline, new DeploymentPlan { ServerId = inline.ServerId, Compose = new ComposeProjectSpec("p", "services: {}") }, (_, _) => Task.CompletedTask, default);
         Assert.False(up.Single().Build);
+        Assert.True(up.Single().Selective);
     }
 
     [Fact]

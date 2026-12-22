@@ -71,6 +71,7 @@ Dependency direction in the control plane: `Api -> Infrastructure, Engine -> Dom
 | [0011](0011-automatic-domains-and-first-try-deploys.md) | Automatic domains (wildcard / sslip.io), the dashboard domain in Settings, ports from EXPOSE, liveness checks, safe recreate, compose data that survives deploys |
 | [0012](0012-multi-server-mesh-previews.md) | Server roles and placement, build on one server and run on another through a registry, build quota, priorities, the WireGuard / Tailscale mesh and private ports, pull request previews |
 | [0013](0013-two-factor-and-pinned-image-deploys.md) | TOTP two-factor authentication (two-step sign-in, recovery codes, the organization requirement, host reset) and deploying a pinned image tag from CI |
+| [0014](0014-resilience-and-recovery.md) | Control-plane resilience, disaster recovery and agent autonomy (multi-endpoint failover, mesh persistence, disk guardrail, dead-man's switch, Recovery Kit, restore drill, selective Compose deploys, release channels, certificate expiry alerts) |
 
 ## Guides
 

@@ -55,6 +55,12 @@ describe("destination presets", () => {
   it("a local destination sends only its name and default flag", () => {
     expect(destinationInput(draft, "local", false)).toEqual({ name: "R2", kind: "local", isDefault: true });
   });
+
+  it("includes backupControlPlane on S3 create when specified and omits it on edit", () => {
+    expect(destinationInput({ ...draft, backupControlPlane: true }, "s3", false)).toMatchObject({ backupControlPlane: true });
+    expect(destinationInput({ ...draft, backupControlPlane: false }, "s3", false)).toMatchObject({ backupControlPlane: false });
+    expect(destinationInput({ ...draft, backupControlPlane: true }, "s3", true)).not.toHaveProperty("backupControlPlane");
+  });
 });
 
 describe("schedules and retention", () => {

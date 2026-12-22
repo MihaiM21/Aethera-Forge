@@ -2158,6 +2158,127 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system/recovery-kit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Export an encrypted ARK1 recovery kit containing the master keyring and bootstrap parameters */
+        post: operations["exportRecoveryKit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/dead-man-switch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read dead-man's switch configuration and last heartbeat status (the secret URL is never returned) */
+        get: operations["getDeadManSwitch"];
+        /** Configure the outbound dead-man's switch heartbeat URL and interval */
+        put: operations["updateDeadManSwitch"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/dead-man-switch/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send one dead-man's switch heartbeat now */
+        post: operations["testDeadManSwitch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/master-key/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record that an administrator verified an off-host copy of the current master key version */
+        post: operations["confirmMasterKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/update-channel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the active release update channel (stable or prerelease) */
+        get: operations["getUpdateChannel"];
+        /** Switch the release update channel (stable or prerelease) and check immediately */
+        put: operations["setUpdateChannel"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/doctor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Run host and control-plane resilience diagnostics */
+        get: operations["getSystemDoctor"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/resilience": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Summary of backups, recovery verification, master key confirmation, dead-man's switch, expiring agents and master role status */
+        get: operations["getSystemResilience"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/notifications/email": {
         parameters: {
             query?: never;
@@ -2430,6 +2551,23 @@ export interface paths {
         get: operations["getSystemBackupPolicy"];
         put: operations["putSystemBackupPolicy"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/backup-policy/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run a restore verification drill against the newest succeeded off-site control-plane backup */
+        post: operations["verifySystemBackupPolicy"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3302,6 +3440,7 @@ export interface components {
             secretAccessKey?: null | string;
             forcePathStyle?: null | boolean;
             isDefault?: null | boolean;
+            backupControlPlane?: null | boolean;
         };
         CreateChannelRequest: {
             name?: null | string;
@@ -3483,6 +3622,25 @@ export interface components {
         };
         CsrfTokenResponse: {
             token: string;
+        };
+        DeadManSwitchDto: {
+            enabled: boolean;
+            /** Format: int32 */
+            intervalSeconds: number | string;
+            hasUrl: boolean;
+            targetHost: null | string;
+            /** Format: date-time */
+            lastPingAt: unknown;
+            lastPingOk: null | boolean;
+            lastPingError: null | string;
+        };
+        DeadManSwitchTestDto: {
+            ok: boolean;
+            /** Format: int32 */
+            statusCode: null | number | string;
+            error: null | string;
+            /** Format: date-time */
+            testedAt: unknown;
         };
         DeliveryResponse: {
             /** Format: uuid */
@@ -3750,6 +3908,18 @@ export interface components {
             /** Format: int32 */
             refCount: number | string;
         };
+        DoctorCheckDto: {
+            id: string;
+            name: string;
+            status: string;
+            message: string;
+        };
+        DoctorResponseDto: {
+            /** Format: date-time */
+            checkedAt: unknown;
+            status: string;
+            checks: components["schemas"]["DoctorCheckDto"][];
+        };
         DomainCertificateResponse: {
             status: components["schemas"]["CertificateStatus"];
             /** Format: date-time */
@@ -3854,6 +4024,20 @@ export interface components {
             createdAt: unknown;
             /** Format: date-time */
             updatedAt: unknown;
+        };
+        ExpiringAgentDto: {
+            /** Format: uuid */
+            serverId: string;
+            name: string;
+            /** Format: date-time */
+            expiresAt: unknown;
+            /** Format: int32 */
+            daysRemaining: number | string;
+            expired: boolean;
+        };
+        ExportRecoveryKitRequest: {
+            passphrase?: null | string;
+            includeS3Credentials?: boolean;
         };
         /** @description One field-level problem. Exactly one of pointer (JSON Pointer into the body) or parameter (query/path) is set. */
         FieldError: {
@@ -4078,6 +4262,20 @@ export interface components {
         JsonElement: unknown;
         JsonNode: unknown;
         JsonObject: Record<string, never>;
+        LastVerifyDto: {
+            /** Format: date-time */
+            at: unknown;
+            status: string;
+            /** Format: uuid */
+            runId: null | string;
+            objectKey: null | string;
+            /** Format: int64 */
+            rawSizeBytes: null | number | string;
+            /** Format: int32 */
+            archiveEntries: null | number | string;
+            pgRestoreChecked: boolean;
+            error: null | string;
+        };
         LatestMetricsResponse: {
             /** Format: uuid */
             serverId: string;
@@ -4153,6 +4351,14 @@ export interface components {
             backupIntervalHours: number | string;
             /** Format: int32 */
             backupsKept: number | string;
+        };
+        MasterKeyConfirmationDto: {
+            /** Format: date-time */
+            confirmedAt: unknown;
+            /** Format: int32 */
+            masterKeyVersion: number | string;
+            /** Format: uuid */
+            confirmedByUserId: null | string;
         };
         MeResponse: {
             user: components["schemas"]["UserSummary"];
@@ -4480,6 +4686,11 @@ export interface components {
             isHttp: boolean;
             bindScope?: components["schemas"]["PortBindScope"];
         };
+        PreflightCheckDto: {
+            name: string;
+            status: string;
+            message: string;
+        };
         PreviewDeploymentDto: {
             /** Format: uuid */
             id: string;
@@ -4711,6 +4922,34 @@ export interface components {
             preRelease: boolean;
             /** Format: date-time */
             publishedAt: unknown;
+        };
+        ResilienceOverviewDto: {
+            /** Format: int32 */
+            masterKeyVersion: number | string;
+            /** Format: int32 */
+            masterKeyCount: number | string;
+            /** Format: date-time */
+            masterKeyConfirmedAt: unknown;
+            /** Format: int32 */
+            masterKeyConfirmedVersion: null | number | string;
+            hasOffSiteBackupPolicy: boolean;
+            offSiteBackupEnabled: boolean;
+            /** Format: date-time */
+            lastOffSiteBackupAt: unknown;
+            lastOffSiteBackupStatus: null | string;
+            lastVerify: null | components["schemas"]["LastVerifyDto"];
+            deadManSwitch: components["schemas"]["DeadManSwitchDto"];
+            expiringAgents: components["schemas"]["ExpiringAgentDto"][];
+            masterHasWorkloadRoles: boolean;
+            /** Format: int32 */
+            activeServerCount: number | string;
+            /** Format: uuid */
+            localServerId: null | string;
+            localServerRoles: components["schemas"]["ServerRole"][];
+            /** Format: int32 */
+            readyCount: number | string;
+            /** Format: int32 */
+            totalChecks: number | string;
         };
         ResourceEventResponse: {
             /** Format: uuid */
@@ -5163,6 +5402,9 @@ export interface components {
             name: string;
             mountPath: string;
         };
+        SetUpdateChannelRequest: {
+            channel?: null | string;
+        };
         SetUserRoleRequest: {
             role: components["schemas"]["OrganizationRole"];
         };
@@ -5238,6 +5480,9 @@ export interface components {
             checkedAt: unknown;
             checkError: null | string;
             updater: components["schemas"]["UpdaterDto"];
+            /** @default stable */
+            channel: string;
+            preflight?: null | components["schemas"]["PreflightCheckDto"][];
         };
         ToolInfo: {
             name: string;
@@ -5301,6 +5546,14 @@ export interface components {
             forcePathStyle?: null | boolean;
             isDefault?: null | boolean;
         };
+        UpdateChannelDto: {
+            channel: string;
+            latestVersion: null | string;
+            updateAvailable: boolean;
+            /** Format: date-time */
+            checkedAt: unknown;
+            checkError: null | string;
+        };
         UpdateChannelRequest: {
             name?: null | string;
             enabled?: null | boolean;
@@ -5312,6 +5565,13 @@ export interface components {
             projectId?: null | string;
             /** Format: uuid */
             environmentId?: null | string;
+        };
+        UpdateDeadManSwitchRequest: {
+            enabled?: boolean;
+            /** Format: int32 */
+            intervalSeconds?: null | number | string;
+            url?: null | string;
+            clearUrl?: boolean;
         };
         UpdateDnsProviderRequest: {
             name?: null | string;
@@ -15728,6 +15988,466 @@ export interface operations {
             };
         };
     };
+    exportRecoveryKit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportRecoveryKitRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getDeadManSwitch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeadManSwitchDto"];
+                };
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    updateDeadManSwitch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateDeadManSwitchRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeadManSwitchDto"];
+                };
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Validation failed (validation.failed). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    testDeadManSwitch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeadManSwitchTestDto"];
+                };
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    confirmMasterKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MasterKeyConfirmationDto"];
+                };
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getUpdateChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateChannelDto"];
+                };
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    setUpdateChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetUpdateChannelRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateChannelDto"];
+                };
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Validation failed (validation.failed). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getSystemDoctor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DoctorResponseDto"];
+                };
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getSystemResilience: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResilienceOverviewDto"];
+                };
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     getEmailSettings: {
         parameters: {
             query?: never;
@@ -17194,6 +17914,62 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    verifySystemBackupPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobDto"];
+                };
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
             /** @description Unexpected error (internal.error). */

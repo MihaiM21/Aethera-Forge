@@ -15,6 +15,7 @@ public static class BackupJobs
 {
     public const string RunType = "backup.run";
     public const string RestoreType = "backup.restore";
+    public const string VerifyType = "backup.verify";
 
     /// <summary>
     /// A backup of a workload takes the workload's lock (the one of deployments, lifecycle and restores), so it never overlaps a deployment of it;
@@ -30,6 +31,12 @@ public sealed class BackupRunPayload
     public Guid PolicyId { get; set; }
     public Guid RunId { get; set; }
     public BackupTrigger Trigger { get; set; }
+}
+
+/// <summary>Payload of <c>backup.verify</c>: optional explicit run id (null = newest succeeded off-site control-plane backup).</summary>
+public sealed class BackupVerifyPayload
+{
+    public Guid? RunId { get; set; }
 }
 
 /// <summary>A step of a backup or restore that failed for a reason worth telling the user. The message is shown as is: no secrets in it.</summary>

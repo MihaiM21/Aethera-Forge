@@ -3,15 +3,16 @@
 import * as React from "react";
 import { DownloadIcon, Loader2Icon, PlayIcon, RefreshCwIcon } from "lucide-react";
 import { FormError, useAction } from "@/components/resources/form";
-import { CopyButton, ErrorPanel, Facts, SectionTitle } from "@/components/servers/common";
+import { CopyButton, ErrorPanel, Facts, NativeSelect, SectionTitle } from "@/components/servers/common";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { resourcesApi, type ResourcesApi } from "@/lib/resources/api";
-import type { MaintenanceReport, SystemVersion } from "@/lib/resources/types";
+import type { MaintenanceReport, PreflightCheck, SystemVersion } from "@/lib/resources/types";
 import { formatAgo, formatBytes, formatDateTime } from "@/lib/servers/format";
 import { usePolled } from "@/lib/servers/use-polled";
 import { DomainHttpsSection } from "./domain-https-section";
+import { PreflightList, ResilienceSection } from "./resilience-section";
 
 const IN_FLIGHT = new Set(["requested", "backing_up", "pulling", "restarting"]);
 
@@ -38,7 +39,21 @@ export function describeReport(r: MaintenanceReport): string {
   return parts.join(" · ");
 }
 
-function UpdateDialog({ version, onClose, onStart, pending, error }: { version: string; onClose: () => void; onStart: () => void; pending: boolean; error: string | null }) {
+function UpdateDialog({
+  version,
+  preflight,
+  onClose,
+  onStart,
+  pending,
+  error,
+}: {
+  version: string;
+  preflight?: PreflightCheck[] | null;
+  onClose: () => void;
+  onStart: () => void;
+  pending: boolean;
+  error: string | null;
+}) {
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
@@ -49,6 +64,12 @@ function UpdateDialog({ version, onClose, onStart, pending, error }: { version: 
             If the new version does not come up, the previous version and the backup are restored.
           </DialogDescription>
         </DialogHeader>
+        {preflight && preflight.length > 0 && (
+          <div className="grid gap-1.5">
+            <p className="font-mono text-2xs uppercase tracking-[0.06em] text-muted-foreground">Pre-flight checks</p>
+            <PreflightList checks={preflight} />
+          </div>
+        )}
         <FormError message={error} />
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
@@ -76,6 +97,11 @@ function VersionSection({ api, pollMs }: { api: ResourcesApi; pollMs: number }) 
   async function check() {
     await act.runOk(() => api.system.checkVersion(), "Checked for updates");
     await version.refresh();
+  }
+
+  async function changeChannel(next: "stable" | "prerelease") {
+    const ok = await act.runOk(() => api.system.setUpdateChannel(next), `Switched to ${next === "prerelease" ? "pre-release" : "stable"} channel`);
+    if (ok) await version.refresh();
   }
 
   async function start() {
@@ -126,9 +152,29 @@ function VersionSection({ api, pollMs }: { api: ResourcesApi; pollMs: number }) 
             ),
           ],
           ["Checked", data.checkedAt ? `${formatAgo(data.checkedAt)} (${formatDateTime(data.checkedAt)})` : "not yet"],
+          [
+            "Channel",
+            <NativeSelect
+              key="ch"
+              aria-label="Release channel"
+              value={data.channel === "prerelease" ? "prerelease" : "stable"}
+              disabled={act.pending}
+              onChange={(e) => void changeChannel(e.target.value === "prerelease" ? "prerelease" : "stable")}
+              className="w-48"
+            >
+              <option value="stable">Stable</option>
+              <option value="prerelease">Pre-release (RC)</option>
+            </NativeSelect>,
+          ],
           ["Updater", data.updater.available ? "running" : "not running"],
         ]}
       />
+      {data.preflight && data.preflight.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <h4 className="font-mono text-2xs uppercase tracking-[0.06em] text-muted-foreground">Pre-flight checks</h4>
+          <PreflightList checks={data.preflight} />
+        </div>
+      )}
       {data.checkError && (
         <p role="note" className="border border-dashed border-border px-3 py-2 text-xs text-muted-foreground">
           The last check failed: {data.checkError}
@@ -178,7 +224,9 @@ function VersionSection({ api, pollMs }: { api: ResourcesApi; pollMs: number }) 
           )}
         </div>
       )}
-      {confirming && latest && <UpdateDialog version={latest.version} onClose={() => setConfirming(false)} onStart={() => void start()} pending={act.pending} error={act.error} />}
+      {confirming && latest && (
+        <UpdateDialog version={latest.version} preflight={data.preflight} onClose={() => setConfirming(false)} onStart={() => void start()} pending={act.pending} error={act.error} />
+      )}
     </div>
   );
 }
@@ -272,7 +320,8 @@ export function SystemTab({ api = resourcesApi, pollMs = 30_000 }: { api?: Resou
     <div className="flex flex-col gap-8">
       <VersionSection api={api} pollMs={pollMs} />
       <MaintenanceSection api={api} pollMs={pollMs} />
-      <DomainHttpsSection api={api} />
+      <ResilienceSection api={api} pollMs={pollMs} index="03" />
+      <DomainHttpsSection api={api} index="04" />
     </div>
   );
 }

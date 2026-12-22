@@ -49,11 +49,13 @@ public static class NotificationsServiceCollectionExtensions
         services.TryAddSingleton<ResourceUsageDetector>();
         services.TryAddSingleton<ContainerDetector>();
         services.TryAddSingleton<CertificateDetector>();
+        services.TryAddSingleton<AgentCertificateDetector>();
         services.TryAddSingleton(sp => new UpdateDetector(sp.GetRequiredService<IServiceScopeFactory>(), sp.GetRequiredService<Notifier>(), sp.GetService<ReleaseChecker>()));
         services.AddSingleton<IDetector>(sp => sp.GetRequiredService<ServerHealthDetector>());
         services.AddSingleton<IDetector>(sp => sp.GetRequiredService<ResourceUsageDetector>());
         services.AddSingleton<IDetector>(sp => sp.GetRequiredService<ContainerDetector>());
         services.AddSingleton<IDetector>(sp => sp.GetRequiredService<CertificateDetector>());
+        services.AddSingleton<IDetector>(sp => sp.GetRequiredService<AgentCertificateDetector>());
         services.AddSingleton<IDetector>(sp => sp.GetRequiredService<UpdateDetector>());
         services.TryAddSingleton<MonitoringDetectorService>();
         services.AddHostedService(sp => sp.GetRequiredService<MonitoringDetectorService>());

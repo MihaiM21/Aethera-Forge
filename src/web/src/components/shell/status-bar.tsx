@@ -1,15 +1,48 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { StatusDot, type Tone } from "@/components/aethera/status-dot";
 import { Badge } from "@/components/ui/badge";
 import {
   useConnectionStatus,
   type ConnectionStatus,
+  type StatusBarMetric,
 } from "@/hooks/use-connection-status";
 import { cn } from "@/lib/utils";
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+function meterFillClass(percent: number): string {
+  if (percent >= 90) return "bg-danger";
+  if (percent >= 75) return "bg-warning";
+  return "bg-primary";
+}
+
+function UsageMicroBar({ label, metric }: { label: string; metric: StatusBarMetric }) {
+  const pct = Math.round(metric.percent);
+  return (
+    <span className="inline-flex items-center gap-1.5" title={metric.detail}>
+      <span className="text-muted-foreground">{label}</span>
+      <span
+        role="meter"
+        aria-label={`${label} usage`}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={pct}
+        className="relative h-1.5 w-12 overflow-hidden border border-border bg-background"
+      >
+        <span
+          className={cn("block h-full transition-[width] duration-300", meterFillClass(metric.percent))}
+          style={{ width: `${Math.max(0, Math.min(100, metric.percent))}%` }}
+        />
+      </span>
+      <span className={cn("tabular-nums", pct >= 90 ? "text-danger" : pct >= 75 ? "text-warning" : "text-foreground")}>
+        {pct}%
+      </span>
+    </span>
+  );
+}
 
 /** Presentational status bar (also used by the /design gallery). */
 export function StatusBarView({
@@ -19,7 +52,7 @@ export function StatusBarView({
   status: ConnectionStatus;
   className?: string;
 }) {
-  const { state, servers, jobsRunning } = status;
+  const { state, servers, jobsRunning, usage } = status;
   const cleanVersion = status.version?.trim().replace(/^v/i, "") || null;
   const tone: Tone =
     state === "connected" ? "success" : state === "unavailable" ? "danger" : state === "reconnecting" ? "warning" : "idle";
@@ -51,6 +84,8 @@ export function StatusBarView({
     );
   }
 
+  const hasUsage = state === "connected" && usage && (usage.cpu || usage.memory || usage.disk);
+
   return (
     <footer
       data-slot="status-bar"
@@ -71,16 +106,30 @@ export function StatusBarView({
         />
         <span className="flex items-center gap-1.5 truncate">{text}</span>
       </div>
-      {cleanVersion && (
-        <span className="hidden shrink-0 items-center gap-1.5 sm:inline-flex">
-          v{cleanVersion}
-          {/^0\./.test(cleanVersion) && (
-            <Badge tone="warning" title="Aethera 0.x is beta: the API and the configuration may change. Back up before updating.">
-              beta
-            </Badge>
-          )}
-        </span>
-      )}
+
+      <div className="flex shrink-0 items-center gap-4">
+        {hasUsage && (
+          <Link
+            href="/servers"
+            aria-label="Open servers capacity"
+            className="focus-ring hidden items-center gap-3 whitespace-nowrap hover:text-foreground lg:inline-flex"
+          >
+            {usage.cpu && <UsageMicroBar label="CPU" metric={usage.cpu} />}
+            {usage.memory && <UsageMicroBar label="RAM" metric={usage.memory} />}
+            {usage.disk && <UsageMicroBar label="DSK" metric={usage.disk} />}
+          </Link>
+        )}
+        {cleanVersion && (
+          <span className="hidden shrink-0 items-center gap-1.5 sm:inline-flex">
+            v{cleanVersion}
+            {/^0\./.test(cleanVersion) && (
+              <Badge tone="warning" title="Aethera 0.x is beta: the API and the configuration may change. Back up before updating.">
+                beta
+              </Badge>
+            )}
+          </span>
+        )}
+      </div>
     </footer>
   );
 }

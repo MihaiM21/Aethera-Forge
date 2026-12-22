@@ -282,6 +282,7 @@ type resolvedConfig struct {
 	Volumes  map[string]map[string]any `json:"volumes"`
 	Secrets  map[string]map[string]any `json:"secrets"`
 	Configs  map[string]map[string]any `json:"configs"`
+	raw      map[string]any
 }
 
 func parseResolved(b []byte) (*resolvedConfig, error) {
@@ -289,6 +290,7 @@ func parseResolved(b []byte) (*resolvedConfig, error) {
 	if err := json.Unmarshal(b, &c); err != nil {
 		return nil, fmt.Errorf("unreadable output of docker compose config: %w", err)
 	}
+	_ = json.Unmarshal(b, &c.raw)
 	return &c, nil
 }
 

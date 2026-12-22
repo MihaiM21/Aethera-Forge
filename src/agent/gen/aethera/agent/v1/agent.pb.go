@@ -1436,8 +1436,11 @@ type Welcome struct {
 	ServerTime    *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=server_time,json=serverTime,proto3" json:"server_time,omitempty"`
 	// Oldest agent version still supported; older agents should self-update.
 	MinAgentVersion string `protobuf:"bytes,11,opt,name=min_agent_version,json=minAgentVersion,proto3" json:"min_agent_version,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Ordered list of control-plane gRPC endpoints (host:port) the agent may dial.
+	// The primary endpoint is first; additional entries are failover targets.
+	ControlPlaneEndpoints []string `protobuf:"bytes,12,rep,name=control_plane_endpoints,json=controlPlaneEndpoints,proto3" json:"control_plane_endpoints,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *Welcome) Reset() {
@@ -1545,6 +1548,13 @@ func (x *Welcome) GetMinAgentVersion() string {
 		return x.MinAgentVersion
 	}
 	return ""
+}
+
+func (x *Welcome) GetControlPlaneEndpoints() []string {
+	if x != nil {
+		return x.ControlPlaneEndpoints
+	}
+	return nil
 }
 
 type CancelCommand struct {
@@ -1960,7 +1970,7 @@ const file_aethera_agent_v1_agent_proto_rawDesc = "" +
 	"\n" +
 	"disconnect\x18\a \x01(\v2\x1c.aethera.agent.v1.DisconnectH\x00R\n" +
 	"disconnectB\t\n" +
-	"\apayload\"\xcf\x04\n" +
+	"\apayload\"\x87\x05\n" +
 	"\aWelcome\x12\x1b\n" +
 	"\tserver_id\x18\x01 \x01(\tR\bserverId\x12\x1d\n" +
 	"\n" +
@@ -1975,7 +1985,8 @@ const file_aethera_agent_v1_agent_proto_rawDesc = "" +
 	"\vserver_time\x18\n" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"serverTime\x12*\n" +
-	"\x11min_agent_version\x18\v \x01(\tR\x0fminAgentVersion\"w\n" +
+	"\x11min_agent_version\x18\v \x01(\tR\x0fminAgentVersion\x126\n" +
+	"\x17control_plane_endpoints\x18\f \x03(\tR\x15controlPlaneEndpoints\"w\n" +
 	"\rCancelCommand\x12\x1d\n" +
 	"\n" +
 	"command_id\x18\x01 \x01(\tR\tcommandId\x12\x16\n" +

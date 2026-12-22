@@ -84,7 +84,7 @@ public sealed record NetworkPruneCommand(IReadOnlyList<string>? LabelFilters = n
 
 public sealed record ComposeUpCommand(
     ComposeProjectSpec Project, IReadOnlyList<string>? Services = null, ComposePullPolicyKind PullPolicy = ComposePullPolicyKind.Missing, bool Build = false,
-    bool ForceRecreate = false, bool RemoveOrphans = false, bool Wait = true, TimeSpan? WaitTimeout = null)
+    bool ForceRecreate = false, bool RemoveOrphans = false, bool Wait = true, TimeSpan? WaitTimeout = null, bool Selective = false)
     : ServerCommand<ComposeOutcome>("compose.up", TransportCapabilities.Compose, TimeSpan.FromMinutes(10));
 
 /// <summary><paramref name="RemoveVolumes"/> is destructive: the API requires explicit user confirmation before it is set.</summary>

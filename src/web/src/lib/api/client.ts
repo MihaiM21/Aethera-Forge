@@ -36,9 +36,26 @@ export type ApiClient = {
   put<T = unknown>(path: string, body?: unknown, opts?: RequestOptions): Promise<T>;
   patch<T = unknown>(path: string, body?: unknown, opts?: RequestOptions): Promise<T>;
   delete<T = unknown>(path: string, opts?: RequestOptions): Promise<T>;
+  /** POST JSON and read a binary response (e.g. encrypted recovery kit download). */
+  postBlob(path: string, body?: unknown, opts?: RequestOptions): Promise<{ blob: Blob; filename: string | null }>;
   /** Drop the cached CSRF token (call after login/logout: the session changed). */
   clearCsrfToken(): void;
 };
+
+function parseContentDispositionFilename(header: string | null): string | null {
+  if (!header) return null;
+  const utf8 = header.match(/filename\*\s*=\s*UTF-8''([^;]+)/i);
+  if (utf8?.[1]) {
+    try {
+      return decodeURIComponent(utf8[1].trim());
+    } catch {
+      return utf8[1].trim();
+    }
+  }
+  const plain = header.match(/filename\s*=\s*(?:"([^"]+)"|([^;\s]+))/i);
+  const raw = plain?.[1] ?? plain?.[2];
+  return raw ? raw.trim() : null;
+}
 
 function buildUrl(basePath: string, path: string, query?: Query): string {
   let url = `${basePath}${path.startsWith("/") ? path : `/${path}`}`;
@@ -160,6 +177,56 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     throw error;
   }
 
+  async function sendBlob(
+    path: string,
+    body: unknown,
+    opts: RequestOptions,
+    allowCsrfRetry: boolean,
+  ): Promise<{ blob: Blob; filename: string | null }> {
+    const headers: Record<string, string> = {
+      Accept: "application/octet-stream, application/problem+json",
+      ...opts.headers,
+    };
+    let serialized: string | undefined;
+    if (body !== undefined) {
+      headers["Content-Type"] = "application/json";
+      serialized = JSON.stringify(body);
+    }
+    headers[CSRF_HEADER] = await getCsrfToken();
+
+    let res: Response;
+    try {
+      res = await doFetch(buildUrl(basePath, path, opts.query), {
+        method: "POST",
+        credentials: "same-origin",
+        headers,
+        body: serialized,
+        signal: opts.signal,
+      });
+    } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") throw e;
+      throw ApiError.network(e);
+    }
+
+    if (res.ok) {
+      const blob = await res.blob();
+      const filename = parseContentDispositionFilename(res.headers.get("content-disposition"));
+      return { blob, filename };
+    }
+
+    const error = await readProblem(res);
+    if (
+      allowCsrfRetry &&
+      error.status === 403 &&
+      error.code === ProblemCodes.csrfInvalid
+    ) {
+      csrfToken = null;
+      await getCsrfToken(true);
+      return sendBlob(path, body, opts, false);
+    }
+    throw error;
+  }
+
   const request: ApiClient["request"] = (method, path, opts = {}) =>
     send(method, path, opts, true);
 
@@ -170,6 +237,7 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     put: (path, body, opts) => request("PUT", path, { ...opts, body }),
     patch: (path, body, opts) => request("PATCH", path, { ...opts, body }),
     delete: (path, opts) => request("DELETE", path, opts),
+    postBlob: (path, body, opts = {}) => sendBlob(path, body, opts, true),
     clearCsrfToken() {
       csrfToken = null;
     },

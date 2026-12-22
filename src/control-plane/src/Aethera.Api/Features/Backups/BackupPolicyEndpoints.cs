@@ -7,6 +7,7 @@ using Aethera.Api.Http.Pagination;
 using Aethera.Api.Security;
 using Aethera.Domain;
 using Aethera.Infrastructure.Backups;
+using Aethera.Infrastructure.Jobs;
 using Aethera.Infrastructure.Persistence;
 using Aethera.Infrastructure.Scheduling;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -45,6 +46,10 @@ internal static class BackupPolicyEndpoints
         var system = api.MapGroup("/system/backup-policy").WithTags("Backups");
         system.MapGet("/", GetSystem).WithName("getSystemBackupPolicy").RequireAdmin(Scopes.Read);
         system.MapPut("/", PutSystem).WithName("putSystemBackupPolicy").Validate<PutSystemBackupPolicyRequest>().RequireAdmin();
+        system.MapPost("/verify", VerifySystem).WithName("verifySystemBackupPolicy").RequireAdmin(Scopes.Admin)
+            .WithSummary("Run a restore verification drill against the newest succeeded off-site control-plane backup")
+            .Produces<JobDto>(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
     }
 
     // ---- reads --------------------------------------------------------------------------------------------------------------------
@@ -173,6 +178,26 @@ internal static class BackupPolicyEndpoints
         db.BackupPolicies.Remove(policy);
         await audit.RecordAsync("backup_policy.deleted", "backup_policy", id, new { kind = policy.Kind, workloadId = policy.WorkloadId }, ct);
         return TypedResults.NoContent();
+    }
+
+    private static async Task<IResult> VerifySystem(AetheraDbContext db, ICurrentActor actor, IAuditLog audit, IJobQueue jobs, CancellationToken ct)
+    {
+        var org = actor.Org();
+        var latest = await ControlPlaneBackupVerifier.FindLatestVerifiableRunAsync(db, org, runId: null, ct);
+        if (latest is null)
+            return new ApiProblem(StatusCodes.Status422UnprocessableEntity, "backup.no_control_plane_backup",
+                "No succeeded off-site control-plane backup exists yet.");
+
+        var job = await jobs.EnqueueAsync(new JobRequest(BackupJobs.VerifyType, new BackupVerifyPayload { RunId = latest.Id })
+        {
+            OrganizationId = org,
+            Resource = new JobResource("system", org),
+            LockKey = $"backup-verify:{org}",
+            MaxAttempts = 1,
+        }, ct);
+        await audit.RecordAsync("backup.verify_requested", "system", org, new { jobId = job.Id, runId = latest.Id }, ct);
+        var dto = await JobMapper.ToDtoWithPositionAsync(db, job, ct);
+        return Results.Accepted(dto.Links.Self, dto);
     }
 
     private static async Task<IResult> Run(Guid id, AetheraDbContext db, ICurrentActor actor, IAuditLog audit, BackupJobService jobs, CancellationToken ct)

@@ -250,6 +250,9 @@ message Welcome {
   google.protobuf.Timestamp server_time = 10;
   // Oldest agent version still supported; older agents should self-update.
   string min_agent_version = 11;
+  // Ordered list of control-plane gRPC endpoints (host:port) the agent may dial.
+  // The primary endpoint is first; additional entries are failover targets.
+  repeated string control_plane_endpoints = 12;
 }
 
 message CancelCommand {

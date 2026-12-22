@@ -6,19 +6,25 @@
 package mesh
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net"
 	"net/netip"
+	"os"
 	"runtime"
 	"sort"
 	"sync"
 
+	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	agentv1 "github.com/mihaim21/aethera-forge/agent/gen/aethera/agent/v1"
+	"github.com/mihaim21/aethera-forge/agent/internal/state"
 )
 
 // Capability strings advertised in Hello.
@@ -31,6 +37,8 @@ const (
 type Manager struct {
 	// KeyPath is the file the private key lives in (state.Dir.MeshKeyPath).
 	KeyPath string
+	// ConfigPath is the file the non-secret WireGuard config snapshot lives in (state.Dir.MeshConfigPath).
+	ConfigPath string
 	// Backend is the operating system side; NewBackend() when nil.
 	Backend Backend
 	// InterfaceName is the WireGuard interface (WireGuardInterface when empty; tests use others).
@@ -115,6 +123,156 @@ func (m *Manager) Status(_ context.Context, req *agentv1.MeshStatus) (*agentv1.M
 	return nil, invalid("provider is required")
 }
 
+// persistedConfig is the non-secret WireGuard configuration written to mesh.json.
+// The private key is never included here and remains strictly in mesh.key.
+type persistedConfig struct {
+	InterfaceName string          `json:"interface_name"`
+	MTU           int             `json:"mtu"`
+	Address       string          `json:"address"`
+	CIDR          string          `json:"cidr"`
+	ListenPort    int             `json:"listen_port"`
+	Peers         []persistedPeer `json:"peers"`
+}
+
+type persistedPeer struct {
+	PublicKey        string   `json:"public_key"`
+	Endpoint         string   `json:"endpoint,omitempty"`
+	AllowedIPs       []string `json:"allowed_ips"`
+	KeepaliveSeconds int      `json:"keepalive_seconds,omitempty"`
+	Name             string   `json:"name,omitempty"`
+}
+
+func toPersistedConfig(plan *Plan) persistedConfig {
+	peers := make([]persistedPeer, 0, len(plan.Peers))
+	for _, p := range plan.Peers {
+		allowed := make([]string, 0, len(p.AllowedIPs))
+		for _, ip := range p.AllowedIPs {
+			allowed = append(allowed, ip.String())
+		}
+		peers = append(peers, persistedPeer{
+			PublicKey:        p.PublicKey.String(),
+			Endpoint:         p.Endpoint,
+			AllowedIPs:       allowed,
+			KeepaliveSeconds: int(p.Keepalive.Seconds()),
+			Name:             p.Name,
+		})
+	}
+	sort.Slice(peers, func(i, j int) bool { return peers[i].PublicKey < peers[j].PublicKey })
+	return persistedConfig{
+		InterfaceName: plan.Name,
+		MTU:           plan.MTU,
+		Address:       plan.Address.String(),
+		CIDR:          plan.CIDR.String(),
+		ListenPort:    plan.ListenPort,
+		Peers:         peers,
+	}
+}
+
+func (m *Manager) saveConfig(plan *Plan) error {
+	if m.ConfigPath == "" {
+		return nil
+	}
+	data, err := json.MarshalIndent(toPersistedConfig(plan), "", "  ")
+	if err != nil {
+		return err
+	}
+	return state.WriteFileAtomic(m.ConfigPath, data, 0o600)
+}
+
+func (m *Manager) buildLinkConfig(plan *Plan, key wgtypes.Key) (LinkConfig, error) {
+	self := key.PublicKey()
+	cfg := LinkConfig{
+		Name: plan.Name, MTU: plan.MTU, Address: plan.Address, CIDR: plan.CIDR,
+		PrivateKey: key, ListenPort: plan.ListenPort,
+	}
+	for _, p := range plan.Peers {
+		if p.PublicKey == self {
+			return LinkConfig{}, invalid("peer %s has this server's own public key", p.label())
+		}
+		pc := PeerConfig{PublicKey: p.PublicKey, AllowedIPs: p.AllowedIPs, Keepalive: p.Keepalive}
+		if p.Endpoint != "" {
+			ep, err := m.resolve(p.Endpoint)
+			if err != nil {
+				return LinkConfig{}, invalid("peer %s: cannot resolve the endpoint: %v", p.label(), err)
+			}
+			pc.Endpoint = ep
+		}
+		cfg.Peers = append(cfg.Peers, pc)
+	}
+	// A stable order keeps repeated applies identical.
+	sort.Slice(cfg.Peers, func(i, j int) bool { return cfg.Peers[i].PublicKey.String() < cfg.Peers[j].PublicKey.String() })
+	return cfg, nil
+}
+
+// Restore re-applies the persisted WireGuard mesh configuration from ConfigPath.
+// It returns (false, nil) when ConfigPath is empty or does not exist. If KeyPath
+// is missing or unreadable, Restore fails without generating a new key.
+func (m *Manager) Restore() (bool, error) {
+	if m.ConfigPath == "" {
+		return false, nil
+	}
+	data, err := os.ReadFile(m.ConfigPath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return false, fmt.Errorf("read persisted mesh config: %w", err)
+	}
+	var saved persistedConfig
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&saved); err != nil {
+		return false, fmt.Errorf("parse persisted mesh config: %w", err)
+	}
+	if saved.MTU < 0 || saved.MTU > math.MaxUint32 || saved.ListenPort < 0 || saved.ListenPort > 65535 {
+		return false, errors.New("persisted mesh config has out-of-range mtu or listen_port")
+	}
+	req := &agentv1.MeshApply{
+		Provider:      agentv1.MeshProvider_MESH_PROVIDER_WIREGUARD,
+		InterfaceName: saved.InterfaceName,
+		Mtu:           uint32(saved.MTU),
+		Address:       saved.Address,
+		Cidr:          saved.CIDR,
+		ListenPort:    uint32(saved.ListenPort),
+		Peers:         make([]*agentv1.MeshPeer, 0, len(saved.Peers)),
+	}
+	for _, p := range saved.Peers {
+		if p.KeepaliveSeconds < 0 || p.KeepaliveSeconds > math.MaxUint32 {
+			return false, errors.New("persisted mesh config has out-of-range keepalive_seconds")
+		}
+		req.Peers = append(req.Peers, &agentv1.MeshPeer{
+			PublicKey:                  p.PublicKey,
+			Endpoint:                   p.Endpoint,
+			AllowedIps:                 p.AllowedIPs,
+			PersistentKeepaliveSeconds: uint32(p.KeepaliveSeconds),
+			Name:                       p.Name,
+		})
+	}
+	plan, err := ParseApply(req, m.ifname())
+	if err != nil {
+		return false, fmt.Errorf("invalid persisted mesh config: %w", err)
+	}
+	if perr := m.WireGuardUnavailable(); perr != nil {
+		return false, fmt.Errorf("WireGuard is not available on this host: %w", perr)
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	key, err := readKey(m.KeyPath)
+	if err != nil {
+		return false, fmt.Errorf("read mesh key for restore: %w", err)
+	}
+	cfg, err := m.buildLinkConfig(plan, key)
+	if err != nil {
+		return false, err
+	}
+	if err := m.backend().Apply(cfg); err != nil {
+		return false, fmt.Errorf("restore the mesh interface: %w", err)
+	}
+	m.log().Info("mesh interface restored", "interface", plan.Name, "address", plan.Address.String(), "peers", len(cfg.Peers))
+	return true, nil
+}
+
 // Remove deletes the WireGuard interface and keeps the key pair. A no-op when it is gone.
 func (m *Manager) Remove(_ context.Context, req *agentv1.MeshRemove) error {
 	if got := req.GetInterfaceName(); got != "" && got != m.ifname() {
@@ -127,6 +285,11 @@ func (m *Manager) Remove(_ context.Context, req *agentv1.MeshRemove) error {
 	defer m.mu.Unlock()
 	if err := m.backend().Remove(m.ifname()); err != nil {
 		return &Error{Code: agentv1.ErrorCode_ERROR_CODE_INTERNAL, Msg: "remove the mesh interface: " + err.Error()}
+	}
+	if m.ConfigPath != "" {
+		if err := os.Remove(m.ConfigPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return &Error{Code: agentv1.ErrorCode_ERROR_CODE_INTERNAL, Msg: "remove persisted mesh config: " + err.Error()}
+		}
 	}
 	m.log().Info("mesh interface removed", "interface", m.ifname())
 	return nil
@@ -147,31 +310,15 @@ func (m *Manager) applyWireGuard(req *agentv1.MeshApply) (*agentv1.MeshState, er
 	if err != nil {
 		return nil, &Error{Code: agentv1.ErrorCode_ERROR_CODE_INTERNAL, Msg: err.Error()}
 	}
-	self := key.PublicKey()
-
-	cfg := LinkConfig{
-		Name: plan.Name, MTU: plan.MTU, Address: plan.Address, CIDR: plan.CIDR,
-		PrivateKey: key, ListenPort: plan.ListenPort,
+	cfg, err := m.buildLinkConfig(plan, key)
+	if err != nil {
+		return nil, err
 	}
-	for _, p := range plan.Peers {
-		if p.PublicKey == self {
-			return nil, invalid("peer %s has this server's own public key", p.label())
-		}
-		pc := PeerConfig{PublicKey: p.PublicKey, AllowedIPs: p.AllowedIPs, Keepalive: p.Keepalive}
-		if p.Endpoint != "" {
-			ep, err := m.resolve(p.Endpoint)
-			if err != nil {
-				return nil, invalid("peer %s: cannot resolve the endpoint: %v", p.label(), err)
-			}
-			pc.Endpoint = ep
-		}
-		cfg.Peers = append(cfg.Peers, pc)
-	}
-	// A stable order keeps repeated applies identical.
-	sort.Slice(cfg.Peers, func(i, j int) bool { return cfg.Peers[i].PublicKey.String() < cfg.Peers[j].PublicKey.String() })
-
 	if err := m.backend().Apply(cfg); err != nil {
 		return nil, &Error{Code: agentv1.ErrorCode_ERROR_CODE_INTERNAL, Msg: "configure the mesh interface: " + err.Error()}
+	}
+	if err := m.saveConfig(plan); err != nil {
+		return nil, &Error{Code: agentv1.ErrorCode_ERROR_CODE_INTERNAL, Msg: "persist the mesh configuration: " + err.Error()}
 	}
 	m.log().Info("mesh interface applied", "interface", plan.Name, "address", plan.Address.String(), "peers", len(cfg.Peers))
 	return m.wireGuardState(), nil

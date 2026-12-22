@@ -126,6 +126,31 @@ describe("SystemTab version", () => {
     expect(await screen.findByText(/rolled back to 1\.0\.0/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Update to 1\.2\.0/ })).toBeInTheDocument(); // may try again
   });
+
+  it("changes the release channel and displays update pre-flight checks", async () => {
+    const setUpdateChannel = vi.fn().mockResolvedValue({ channel: "prerelease", latestVersion: "1.3.0-rc.1", updateAvailable: true, checkedAt: NOW, checkError: null });
+    const preflight = [
+      { name: "Updater", status: "ok", message: "Updater container is reachable." },
+      { name: "Backup", status: "warn", message: "No off-site backup recorded yet." },
+      { name: "Agents", status: "fail", message: "1 agent is below minimum version." },
+    ];
+    const versionFn = vi.fn().mockResolvedValue(version({ channel: "stable", preflight }));
+    render(<SystemTab api={api({ version: versionFn, setUpdateChannel })} pollMs={60_000} />);
+
+    const checks = await screen.findByRole("list", { name: "Update pre-flight checks" });
+    expect(within(checks).getByText("ok")).toBeInTheDocument();
+    expect(within(checks).getByText("warn")).toBeInTheDocument();
+    expect(within(checks).getByText("fail")).toBeInTheDocument();
+    expect(within(checks).getByText("1 agent is below minimum version.")).toBeInTheDocument();
+
+    await userEvent.selectOptions(screen.getByLabelText("Release channel"), "prerelease");
+    await waitFor(() => expect(setUpdateChannel).toHaveBeenCalledWith("prerelease"));
+    await waitFor(() => expect(versionFn).toHaveBeenCalledTimes(2));
+
+    await userEvent.click(screen.getByRole("button", { name: /Update to 1\.2\.0/ }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("list", { name: "Update pre-flight checks" })).toHaveTextContent("No off-site backup recorded yet.");
+  });
 });
 
 describe("SystemTab maintenance", () => {

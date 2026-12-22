@@ -30,6 +30,7 @@ import (
 	"github.com/mihaim21/aethera-forge/agent/internal/enroll"
 	"github.com/mihaim21/aethera-forge/agent/internal/events"
 	"github.com/mihaim21/aethera-forge/agent/internal/logstream"
+	"github.com/mihaim21/aethera-forge/agent/internal/mesh"
 	"github.com/mihaim21/aethera-forge/agent/internal/ops"
 	"github.com/mihaim21/aethera-forge/agent/internal/pki"
 	"github.com/mihaim21/aethera-forge/agent/internal/policy"
@@ -76,6 +77,10 @@ type Options struct {
 	LogConfig      logstream.Config
 	// LogForwarder, when set, receives the AGENT log stream once Run starts.
 	LogForwarder *LogForwarder
+	// DiskUsageFn overrides host disk measurement for the disk guardrail (tests).
+	DiskUsageFn func(ctx context.Context, paths []string) []DiskSample
+	// DiskGuardrailInterval overrides the disk guardrail check interval (tests).
+	DiskGuardrailInterval time.Duration
 }
 
 // Agent is the assembled agent.
@@ -93,12 +98,17 @@ type Agent struct {
 	updater  *selfupdate.Updater
 	store    *dispatch.IdemStore
 	deps     *ops.Deps
+	mesh     *mesh.Manager
 
-	processID    string
-	dockerStatus atomic.Int32
-	kick         chan struct{}
-	renewMu      sync.Mutex
-	diskHigh     sync.Map
+	processID     string
+	dockerStatus  atomic.Int32
+	kick          chan struct{}
+	renewMu       sync.Mutex
+	idMu          sync.Mutex
+	diskHigh      sync.Map
+	guardrailMu   sync.Mutex
+	lastGuardrail time.Time
+	guardrailHigh bool
 
 	baseCtx context.Context
 }
@@ -135,10 +145,20 @@ func (a *Agent) Client() *transport.Client { return a.client }
 
 func (a *Agent) tlsConfig() (*tls.Config, error) {
 	id := a.identity.Load()
+	ep := id.Endpoint
+	if a.client != nil {
+		if active := a.client.ActiveEndpoint(); active != "" {
+			ep = active
+		}
+	}
+	return a.tlsConfigFor(ep)
+}
+
+func (a *Agent) tlsConfigFor(ep string) (*tls.Config, error) {
 	var cfg *tls.Config
 	var err error
 	for i := 0; i < 4; i++ {
-		cfg, err = pki.MTLSConfig(id.Endpoint, a.o.Dir.CertPath(), a.o.Dir.KeyPath(), a.o.Dir.CAPath(), a.o.Config.TrustSystemRoots)
+		cfg, err = pki.MTLSConfig(ep, a.o.Dir.CertPath(), a.o.Dir.KeyPath(), a.o.Dir.CAPath(), a.o.Config.TrustSystemRoots)
 		if err == nil {
 			return cfg, nil
 		}
@@ -173,8 +193,9 @@ func (a *Agent) Run(ctx context.Context) error {
 	// The transport client is created first: the log manager and dispatcher
 	// send through it.
 	h := &handler{a: a}
+	curID := a.identity.Load()
 	a.client = transport.New(transport.Options{
-		Endpoint: a.identity.Load().Endpoint, TLS: a.tlsConfig, Handler: h, Clock: a.o.Clock, Rand: a.o.Rand,
+		Endpoint: curID.Endpoint, Endpoints: curID.ActiveEndpoints(), TLS: a.tlsConfig, TLSEndpoint: a.tlsConfigFor, Handler: h, Clock: a.o.Clock, Rand: a.o.Rand,
 		Logger: a.log, WelcomeTimeout: a.o.WelcomeTimeout, DialOptions: a.o.DialOptions, Keepalive: a.o.Keepalive,
 		HealthyAfter: a.o.HealthyAfter, TLSRetry: a.o.TLSRetry, GiveUpAfter: a.o.ExitAfterOffline,
 	})
@@ -213,6 +234,13 @@ func (a *Agent) Run(ctx context.Context) error {
 	}
 	a.wireR1(a.deps)
 	a.wireR2(a.deps)
+	if a.mesh != nil {
+		if restored, rerr := a.mesh.Restore(); rerr != nil {
+			a.log.Warn("failed to restore wireguard mesh from disk", "error", rerr.Error())
+		} else if restored {
+			a.log.Info("wireguard mesh restored from disk")
+		}
+	}
 	caps := a.deps.Capabilities()
 	a.disp = dispatch.New(dispatch.Config{
 		Sender: a.client, Policy: a.pol, Store: store, Capabilities: caps, Now: a.o.Now,
@@ -221,10 +249,11 @@ func (a *Agent) Run(ctx context.Context) error {
 	ops.Register(a.disp, a.deps)
 
 	var bg sync.WaitGroup
-	bg.Add(3)
+	bg.Add(4)
 	go func() { defer bg.Done(); a.monitorDocker(baseCtx) }()
 	go func() { defer bg.Done(); a.watchEvents(baseCtx) }()
 	go func() { defer bg.Done(); a.renewLoop(baseCtx) }()
+	go func() { defer bg.Done(); a.diskGuardrailLoop(baseCtx) }()
 
 	runErr := a.runClient(ctx)
 
@@ -261,6 +290,7 @@ func (a *Agent) runClient(ctx context.Context) error {
 			continue
 		}
 		a.identity.Store(id)
+		a.client.SetEndpoints(id.ActiveEndpoints())
 		a.log.Info("new identity found; reconnecting")
 	}
 }
@@ -421,7 +451,14 @@ func (a *Agent) renew(ctx context.Context, why string) {
 		a.log.Error("certificate renewal failed", "error", err.Error())
 		return
 	}
+	a.idMu.Lock()
+	if cur := a.identity.Load(); cur != nil && !cur.KeepEndpoint && len(cur.Endpoints) > 0 {
+		id.Endpoints = append([]string(nil), cur.Endpoints...)
+		id.Endpoint = cur.Endpoints[0]
+		_ = a.o.Dir.SaveIdentity(id)
+	}
 	a.identity.Store(id)
+	a.idMu.Unlock()
 	a.client.Reload() // reconnect with the new certificate
 }
 

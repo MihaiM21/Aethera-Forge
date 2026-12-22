@@ -35,6 +35,8 @@ export type DestinationInput = {
   secretAccessKey?: string;
   forcePathStyle?: boolean;
   isDefault?: boolean;
+  /** Create an enabled daily 03:00 UTC control-plane backup policy on this S3 destination if none exists yet. */
+  backupControlPlane?: boolean;
 };
 
 export type DestinationTest = { ok: boolean; error: string | null; testedAt: string };

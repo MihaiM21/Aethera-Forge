@@ -13,6 +13,19 @@ public static class BackupDecryptCommand
 {
     public const string Name = "backup-decrypt";
 
+    internal static async Task<MasterKeyring> LoadKeyringAsync()
+    {
+        var configuration = new ConfigurationBuilder().AddEnvironmentVariables().Build();
+        if (string.IsNullOrWhiteSpace(configuration[MasterKeyring.MasterKeyConfigKey])
+            && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(MasterKeyring.EnvironmentVariableName))
+            && File.Exists("/data/master.key"))
+        {
+            Environment.SetEnvironmentVariable(MasterKeyring.EnvironmentVariableName, (await File.ReadAllTextAsync("/data/master.key")).Trim());
+        }
+
+        return MasterKeyring.Load(configuration, KeyringMode.Strict);
+    }
+
     public static async Task<int> RunAsync(string[] args, TextWriter error)
     {
         if (args.Length != 2)
@@ -24,11 +37,7 @@ public static class BackupDecryptCommand
         MasterKeyring keyring;
         try
         {
-            var configuration = new ConfigurationBuilder().AddEnvironmentVariables().Build();
-            if (string.IsNullOrWhiteSpace(configuration[MasterKeyring.MasterKeyConfigKey]) && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(MasterKeyring.EnvironmentVariableName))
-                && File.Exists("/data/master.key"))
-                Environment.SetEnvironmentVariable(MasterKeyring.EnvironmentVariableName, (await File.ReadAllTextAsync("/data/master.key")).Trim());
-            keyring = MasterKeyring.Load(configuration, KeyringMode.Strict);
+            keyring = await LoadKeyringAsync();
         }
         catch (InvalidOperationException ex)
         {

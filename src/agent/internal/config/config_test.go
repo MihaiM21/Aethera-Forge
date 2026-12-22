@@ -24,6 +24,48 @@ func TestMissingFileGivesSafeDefaults(t *testing.T) {
 	if strings.Join(c.Policy.AllowedLogDrivers, ",") != "json-file,local,none" {
 		t.Fatalf("log drivers = %v", c.Policy.AllowedLogDrivers)
 	}
+	if c.Policy.EffectiveDiskGuardrailPercent() != 92 || c.Policy.EffectiveDiskGuardrailCooldown() != 30*60*1e9 {
+		t.Fatalf("disk guardrail defaults = %v / %v", c.Policy.EffectiveDiskGuardrailPercent(), c.Policy.EffectiveDiskGuardrailCooldown())
+	}
+}
+
+func TestDiskGuardrailConfig(t *testing.T) {
+	baseDir := "'" + strings.ReplaceAll(t.TempDir(), "'", "''") + "'"
+	prefix := "state_dir: " + baseDir + "\npolicy:\n  allowed_bind_prefixes: [" + baseDir + "]\n"
+
+	// Explicit 0 disables the guardrail instead of falling back to 92.
+	c := Default()
+	if err := Parse([]byte(prefix+"  disk_guardrail_percent: 0\n  disk_guardrail_cooldown_minutes: 15\n"), c); err != nil {
+		t.Fatalf("explicit 0 rejected: %v", err)
+	}
+	if c.Policy.EffectiveDiskGuardrailPercent() != 0 || c.Policy.DiskGuardrailCooldownMinutes != 15 {
+		t.Fatalf("parsed = %v / %d", c.Policy.EffectiveDiskGuardrailPercent(), c.Policy.DiskGuardrailCooldownMinutes)
+	}
+	// Empty config struct also defaults omitted fields.
+	var empty Config
+	if err := Parse([]byte(prefix), &empty); err != nil {
+		t.Fatalf("empty guardrail config rejected: %v", err)
+	}
+	if empty.Policy.EffectiveDiskGuardrailPercent() != 92 || empty.Policy.DiskGuardrailCooldownMinutes != 30 {
+		t.Fatalf("empty defaults = %v / %d", empty.Policy.EffectiveDiskGuardrailPercent(), empty.Policy.DiskGuardrailCooldownMinutes)
+	}
+	for _, valid := range []string{"50", "75.5", "99"} {
+		if err := Parse([]byte(prefix+"  disk_guardrail_percent: "+valid+"\n"), Default()); err != nil {
+			t.Errorf("valid threshold %s rejected: %v", valid, err)
+		}
+	}
+	for name, line := range map[string]string{
+		"below 50":          "  disk_guardrail_percent: 49\n",
+		"above 99":          "  disk_guardrail_percent: 99.1\n",
+		"negative percent":  "  disk_guardrail_percent: -1\n",
+		"hundred":           "  disk_guardrail_percent: 100\n",
+		"nan":               "  disk_guardrail_percent: .nan\n",
+		"negative cooldown": "  disk_guardrail_cooldown_minutes: -5\n",
+	} {
+		if err := Parse([]byte(prefix+line), Default()); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
 }
 
 func TestParseFullFile(t *testing.T) {

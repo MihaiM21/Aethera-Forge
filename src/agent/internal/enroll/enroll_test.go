@@ -4,7 +4,9 @@ import (
 	"context"
 	"crypto/x509"
 	"encoding/pem"
+	"net"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -92,6 +94,9 @@ func TestEnrollStoresTheAdvertisedEndpointUnlessToldToKeepTheDialedOne(t *testin
 		}
 		if id.Endpoint != want {
 			t.Fatalf("keep=%v: endpoint = %q, want %q", keep, id.Endpoint, want)
+		}
+		if id.KeepEndpoint != keep || !reflect.DeepEqual(id.Endpoints, []string{want}) {
+			t.Fatalf("keep=%v: KeepEndpoint=%v Endpoints=%v, want %v [%s]", keep, id.KeepEndpoint, id.Endpoints, keep, want)
 		}
 	}
 }
@@ -202,6 +207,47 @@ func TestRenewUsesNewKeyAndUpdatesIdentity(t *testing.T) {
 	}
 	if cp.RenewCalls != 1 {
 		t.Fatalf("renew calls = %d", cp.RenewCalls)
+	}
+}
+
+func TestRenewFailsOverAndPreservesEndpoints(t *testing.T) {
+	cp, err := fakecp.Start(token, "srv-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cp.Stop()
+	// Allocate a local port and immediately close it so the first endpoint fails.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadAddr := ln.Addr().String()
+	_ = ln.Close()
+
+	dir := state.Dir(t.TempDir())
+	before, err := enroll.Enroll(context.Background(), params(cp, dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	before.Endpoints = []string{deadAddr, cp.Addr}
+	before.KeepEndpoint = true
+	if err := dir.SaveIdentity(before); err != nil {
+		t.Fatal(err)
+	}
+
+	cp.Validity = 60 * 24 * time.Hour
+	after, err := enroll.Renew(context.Background(), dir, false)
+	if err != nil {
+		t.Fatalf("Renew failover failed: %v", err)
+	}
+	if !after.KeepEndpoint || !reflect.DeepEqual(after.Endpoints, []string{deadAddr, cp.Addr}) {
+		t.Fatalf("Endpoints/KeepEndpoint not preserved: %+v", after)
+	}
+	if !after.NotAfter.After(before.NotAfter) {
+		t.Fatalf("certificate not renewed: %v -> %v", before.NotAfter, after.NotAfter)
+	}
+	if cp.RenewCalls != 1 {
+		t.Fatalf("renew calls = %d, want 1", cp.RenewCalls)
 	}
 }
 

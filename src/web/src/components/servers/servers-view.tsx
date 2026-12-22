@@ -51,6 +51,18 @@ async function loadRows(api: ServersApi, signal: AbortSignal): Promise<{ rows: S
   return { rows, more: page.nextCursor !== null };
 }
 
+export function findSharedMasterServer(rows: ServerRowData[]): Server | null {
+  const active = rows.map((r) => r.server).filter((s) => s.lifecycle === "active");
+  if (active.length < 2) return null;
+  return (
+    active.find(
+      (s) =>
+        (s.roles.includes("master") && (s.roles.includes("worker") || s.roles.includes("build"))) ||
+        (s.name === "local" && s.roles.length === 0),
+    ) ?? null
+  );
+}
+
 export function matchesFilter(row: ServerRowData, query: string, agent: string): boolean {
   const q = query.trim().toLowerCase();
   if (q) {
@@ -165,6 +177,7 @@ export function ServersView({ api = serversApi, pollMs = LIST_POLL_MS }: { api?:
 
   const rows = data?.rows ?? [];
   const visible = rows.filter((r) => matchesFilter(r, query, agent));
+  const sharedMaster = findSharedMasterServer(rows);
 
   return (
     <div className="flex flex-col gap-6">
@@ -201,6 +214,30 @@ export function ServersView({ api = serversApi, pollMs = LIST_POLL_MS }: { api?:
       )}
 
       <LocalServerCard onConnected={() => void refresh()} />
+
+      {sharedMaster && (
+        <p role="note" className="border border-dashed border-warning/70 bg-warning-soft/40 px-3 py-2 text-xs text-muted-foreground">
+          <span className="font-medium text-warning">Control-plane host shares workload roles:</span>{" "}
+          {sharedMaster.roles.length === 0 ? (
+            <>
+              <span className="font-mono text-foreground">{sharedMaster.name}</span> has no roles assigned, so new workloads and builds can still be placed on it.
+            </>
+          ) : (
+            <>
+              <span className="font-mono text-foreground">{sharedMaster.name}</span> also carries{" "}
+              <span className="font-mono text-foreground">{sharedMaster.roles.filter((r) => r === "worker" || r === "build").join(", ")}</span> roles.
+            </>
+          )}{" "}
+          With multiple active servers, keep the control-plane host dedicated.{" "}
+          <DetailLink href={`/servers/${encodeURIComponent(sharedMaster.id)}#settings`} className="underline underline-offset-2 hover:text-lime">
+            Server settings
+          </DetailLink>
+          {" · "}
+          <Link href="/settings#system" className="underline underline-offset-2 hover:text-lime">
+            System resilience
+          </Link>
+        </p>
+      )}
 
       {rows.length > 0 && (
         <div className="flex flex-wrap items-end gap-3">

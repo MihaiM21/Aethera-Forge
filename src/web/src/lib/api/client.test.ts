@@ -216,3 +216,31 @@ describe("api client: ProblemDetails", () => {
     expect(err.code).toBe(ProblemCodes.network);
   });
 });
+
+describe("api client: postBlob", () => {
+  it("sends CSRF, retries once on csrf_invalid, parses Content-Disposition filename and surfaces ProblemDetails", async () => {
+    let issued = 0;
+    const { client, fetchMock } = setup((url, init) => {
+      if (url.endsWith("/auth/csrf")) return json({ token: `tok-${++issued}` });
+      if (header(init, CSRF_HEADER) !== "tok-2") return problem(403, { code: ProblemCodes.csrfInvalid });
+      return new Response(new Uint8Array([1, 2, 3]), {
+        status: 200,
+        headers: { "Content-Type": "application/octet-stream", "Content-Disposition": "attachment; filename*=UTF-8''ark%2Dkit.ark" },
+      });
+    });
+
+    const ok = await client.postBlob("/system/recovery-kit", { passphrase: "x" });
+    expect(ok.filename).toBe("ark-kit.ark");
+    expect(ok.blob.size).toBe(3);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+
+    const failing = setup((url) =>
+      url.endsWith("/auth/csrf") ? json({ token: "t" }) : problem(422, { code: "validation.failed", detail: "Passphrase too short." }),
+    );
+    await expect(failing.client.postBlob("/system/recovery-kit", { passphrase: "short" })).rejects.toMatchObject({
+      status: 422,
+      code: "validation.failed",
+      detail: "Passphrase too short.",
+    });
+  });
+});

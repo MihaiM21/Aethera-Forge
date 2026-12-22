@@ -16,8 +16,11 @@ public sealed record ReleaseDto(string Version, string Url, string? Notes, bool 
 /// <summary>What the updater container reports. <c>available</c> is false when no updater is running: updates are then done on the host with <c>aethera update</c>.</summary>
 public sealed record UpdaterDto(bool Available, string State, string? TargetVersion, string? Message, DateTimeOffset? UpdatedAt);
 
+public sealed record PreflightCheckDto(string Name, string Status, string Message);
+
 public sealed record SystemVersionDto(
-    string Current, ReleaseDto? Latest, bool UpdateAvailable, bool CheckEnabled, DateTimeOffset? CheckedAt, string? CheckError, UpdaterDto Updater);
+    string Current, ReleaseDto? Latest, bool UpdateAvailable, bool CheckEnabled, DateTimeOffset? CheckedAt, string? CheckError, UpdaterDto Updater,
+    string Channel = ReleaseChecker.StableChannel, IReadOnlyList<PreflightCheckDto>? Preflight = null);
 
 /// <summary>Optional: the version to install. Only the newest release can be installed from here.</summary>
 public sealed record StartUpdateRequest(string? Version = null);
@@ -82,24 +85,81 @@ internal static class SystemEndpoints
             .RequireAdmin(Scopes.ServersWrite).Produces<JobDto>(StatusCodes.Status202Accepted).ProducesProblem(StatusCodes.Status404NotFound);
     }
 
-    private static async Task<SystemVersionDto> BuildVersion(ReleaseChecker checker, UpdaterControl updater, CancellationToken ct)
+    private static async Task<SystemVersionDto> BuildVersion(
+        ReleaseChecker checker, UpdaterControl updater, MaintenanceService maintenance, AetheraDbContext db, ICurrentActor actor, IClock clock, CancellationToken ct)
     {
+        var savedChannel = await ResilienceStore.GetUpdateChannelAsync(db, ct);
+        if (savedChannel is not null && savedChannel != checker.Channel) checker.SetChannel(savedChannel);
+
         var latest = checker.Latest;
         var status = await updater.GetStatusAsync(ct);
+        var now = clock.UtcNow;
+        var preflight = await BuildPreflightAsync(maintenance, db, actor.Org(), status, latest, now, ct);
+
         return new SystemVersionDto(
             checker.CurrentVersion,
             latest is null ? null : new ReleaseDto(latest.Version, latest.Url, latest.Notes, latest.PreRelease, latest.PublishedAt),
             checker.UpdateAvailable, checker.Enabled, checker.CheckedAt, checker.LastError,
-            new UpdaterDto(status.Available, status.State, status.TargetVersion, status.Message, status.UpdatedAt));
+            new UpdaterDto(status.Available, status.State, status.TargetVersion, status.Message, status.UpdatedAt),
+            checker.Channel,
+            preflight);
     }
 
-    private static async Task<Ok<SystemVersionDto>> GetVersion(ReleaseChecker checker, UpdaterControl updater, CancellationToken ct) =>
-        TypedResults.Ok(await BuildVersion(checker, updater, ct));
+    private static async Task<IReadOnlyList<PreflightCheckDto>> BuildPreflightAsync(
+        MaintenanceService maintenance, AetheraDbContext db, Guid org, UpdaterStatus updater, ReleaseInfo? latest, DateTimeOffset now, CancellationToken ct)
+    {
+        var checks = new List<PreflightCheckDto>
+        {
+            updater.Available
+                ? new PreflightCheckDto("updater", "ok", "Updater container is running.")
+                : new PreflightCheckDto("updater", "warn", "No updater container is running; update on the host with `aethera update`."),
+            maintenance.CreateBackup()?.IsAvailable() == true
+                ? new PreflightCheckDto("pg_dump", "ok", "pg_dump is available.")
+                : new PreflightCheckDto("pg_dump", "warn", "pg_dump is not installed next to the control plane."),
+        };
 
-    private static async Task<Ok<SystemVersionDto>> CheckNow(ReleaseChecker checker, UpdaterControl updater, CancellationToken ct)
+        var state = await maintenance.GetStateAsync(ct);
+        var lastOffSite = await db.BackupRuns.AsNoTracking()
+            .Where(r => r.OrganizationId == org && r.Kind == BackupKind.ControlPlane && r.Status == BackupRunStatus.Succeeded && r.PrunedAt == null)
+            .MaxAsync(r => r.FinishedAt, ct);
+        var newestBackup = state.LastBackupAt is { } local && lastOffSite is { } remote
+            ? (local > remote ? local : remote)
+            : state.LastBackupAt ?? lastOffSite;
+        checks.Add(newestBackup is { } when && now - when <= TimeSpan.FromHours(48)
+            ? new PreflightCheckDto("recent_backup", "ok", "A control-plane backup completed within the last 48 hours.")
+            : new PreflightCheckDto("recent_backup", "warn", "No control-plane backup completed within the last 48 hours."));
+
+        var connectedAgents = await db.Servers.AsNoTracking()
+            .Where(s => s.OrganizationId == org && s.Lifecycle == ServerLifecycle.Active && s.Transport == ServerTransport.Agent && s.AgentStatus == AgentStatus.Connected)
+            .Select(s => new { s.Name, s.AgentVersion })
+            .ToListAsync(ct);
+        if (latest is not null && SemanticVersion.TryParse(latest.Version, out var target))
+        {
+            var outdated = connectedAgents
+                .Where(a => string.IsNullOrWhiteSpace(a.AgentVersion) || !SemanticVersion.TryParse(a.AgentVersion, out var ver) || ver < target)
+                .Select(a => a.Name)
+                .ToList();
+            checks.Add(outdated.Count == 0
+                ? new PreflightCheckDto("agent_versions", "ok", connectedAgents.Count == 0 ? "No connected agents to compare." : $"All {connectedAgents.Count} connected agent(s) match or exceed {latest.Version}.")
+                : new PreflightCheckDto("agent_versions", "warn", $"{outdated.Count} connected agent(s) are older than {latest.Version}: {string.Join(", ", outdated)}."));
+        }
+        else
+        {
+            checks.Add(new PreflightCheckDto("agent_versions", "ok", "No target release available for agent version comparison."));
+        }
+
+        return checks;
+    }
+
+    private static async Task<Ok<SystemVersionDto>> GetVersion(
+        ReleaseChecker checker, UpdaterControl updater, MaintenanceService maintenance, AetheraDbContext db, ICurrentActor actor, IClock clock, CancellationToken ct) =>
+        TypedResults.Ok(await BuildVersion(checker, updater, maintenance, db, actor, clock, ct));
+
+    private static async Task<Ok<SystemVersionDto>> CheckNow(
+        ReleaseChecker checker, UpdaterControl updater, MaintenanceService maintenance, AetheraDbContext db, ICurrentActor actor, IClock clock, CancellationToken ct)
     {
         await checker.CheckAsync(ct);
-        return TypedResults.Ok(await BuildVersion(checker, updater, ct));
+        return TypedResults.Ok(await BuildVersion(checker, updater, maintenance, db, actor, clock, ct));
     }
 
     private static async Task<IResult> StartUpdate(
@@ -202,6 +262,7 @@ public static class SystemModule
     {
         SystemEndpoints.Map(api);
         ProxySettingsEndpoints.Map(api);
+        ResilienceEndpoints.Map(api);
         return api;
     }
 }

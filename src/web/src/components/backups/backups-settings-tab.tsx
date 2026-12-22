@@ -12,9 +12,9 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { backupsApi, type BackupsApi } from "@/lib/backups/api";
 import { describeRetention, describeSchedule, SHOW_MASTER_KEY_COMMAND } from "@/lib/backups/presets";
-import type { BackupDestination } from "@/lib/backups/types";
+import type { BackupDestination, Page, SystemBackupPolicy } from "@/lib/backups/types";
 import { formatAgo, formatDateTime } from "@/lib/servers/format";
-import { usePolled } from "@/lib/servers/use-polled";
+import { usePolled, type Polled } from "@/lib/servers/use-polled";
 
 /** What losing the master key means, and how to copy it. Always visible: nobody should discover this during a restore. */
 export function MasterKeyWarning() {
@@ -43,8 +43,17 @@ function TestBadge({ d }: { d: BackupDestination }) {
   return <Badge tone="neutral">not tested</Badge>;
 }
 
-function DestinationsSection({ api }: { api: BackupsApi }) {
-  const list = usePolled((signal) => api.destinations.list({ signal }), "backup-destinations", { intervalMs: 60_000 });
+function DestinationsSection({
+  api,
+  list,
+  hasControlPlanePolicy,
+  onRefreshAll,
+}: {
+  api: BackupsApi;
+  list: Polled<Page<BackupDestination>>;
+  hasControlPlanePolicy: boolean;
+  onRefreshAll: () => Promise<void>;
+}) {
   const [editing, setEditing] = React.useState<BackupDestination | "new" | null>(null);
   const [deleting, setDeleting] = React.useState<BackupDestination | null>(null);
   const [testing, setTesting] = React.useState<string | null>(null);
@@ -122,7 +131,15 @@ function DestinationsSection({ api }: { api: BackupsApi }) {
           ))}
         </ul>
       )}
-      {editing && <DestinationDialog destination={editing === "new" ? null : editing} api={api} onClose={() => setEditing(null)} onSaved={() => void list.refresh()} />}
+      {editing && (
+        <DestinationDialog
+          destination={editing === "new" ? null : editing}
+          api={api}
+          hasControlPlanePolicy={hasControlPlanePolicy}
+          onClose={() => setEditing(null)}
+          onSaved={() => void onRefreshAll()}
+        />
+      )}
       {deleting && (
         <ConfirmDialog
           open
@@ -141,9 +158,15 @@ function DestinationsSection({ api }: { api: BackupsApi }) {
   );
 }
 
-function ControlPlaneSection({ api }: { api: BackupsApi }) {
-  const destinations = usePolled((signal) => api.destinations.list({ signal }), "backup-destinations", { intervalMs: 60_000 });
-  const policy = usePolled((signal) => api.system.policy({ signal }), "backup-system-policy", { intervalMs: 30_000 });
+function ControlPlaneSection({
+  api,
+  destinations,
+  policy,
+}: {
+  api: BackupsApi;
+  destinations: Polled<Page<BackupDestination>>;
+  policy: Polled<SystemBackupPolicy>;
+}) {
   const act = useAction();
   const run = useAction();
   const [editing, setEditing] = React.useState(false);
@@ -210,7 +233,9 @@ function ControlPlaneSection({ api }: { api: BackupsApi }) {
       )}
       <div role="note" className="flex flex-col gap-1 border border-dashed border-border px-3 py-2 text-xs text-muted-foreground">
         <p className="font-medium text-foreground">Restoring Aethera itself on the server</p>
-        <p>Download the object from the bucket, then:</p>
+        <p>With an encrypted recovery kit (from Settings &gt; System):</p>
+        <p className="font-mono text-foreground">sudo aethera recover --kit &lt;file&gt; --from-s3</p>
+        <p>Or download the object from the bucket and restore manually:</p>
         <p className="font-mono text-foreground">aethera backup-decrypt backup.pgdump.aeb backup.dump &amp;&amp; sudo aethera restore backup.dump</p>
         <p>The master key of the installation must be the one the backup was made with.</p>
       </div>
@@ -220,14 +245,20 @@ function ControlPlaneSection({ api }: { api: BackupsApi }) {
 
 /** Settings > Backups: the key warning, destinations (S3/R2, local) and the backup of Aethera's own database (R1.1, ADR 0010). */
 export function BackupsSettingsTab({ api = backupsApi }: { api?: BackupsApi }) {
+  const destinations = usePolled((signal) => api.destinations.list({ signal }), "backup-destinations", { intervalMs: 60_000 });
+  const policy = usePolled((signal) => api.system.policy({ signal }), "backup-system-policy", { intervalMs: 30_000 });
+  const hasControlPlanePolicy = Boolean(policy.data?.policy);
+  const refreshAll = React.useCallback(async () => {
+    await Promise.all([destinations.refresh(), policy.refresh()]);
+  }, [destinations, policy]);
   return (
     <div className="flex flex-col gap-8">
       <div className="flex flex-col gap-4">
         <SectionTitle index="01">Master key</SectionTitle>
         <MasterKeyWarning />
       </div>
-      <DestinationsSection api={api} />
-      <ControlPlaneSection api={api} />
+      <DestinationsSection api={api} list={destinations} hasControlPlanePolicy={hasControlPlanePolicy} onRefreshAll={refreshAll} />
+      <ControlPlaneSection api={api} destinations={destinations} policy={policy} />
     </div>
   );
 }
