@@ -9,8 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -20,6 +22,12 @@ const DefaultPath = "/etc/aethera/agent.yaml"
 
 // DefaultStateDir is the agent's data directory.
 const DefaultStateDir = "/var/lib/aethera"
+
+// Defaults for the autonomous disk guardrail (ADR 0014).
+const (
+	DefaultDiskGuardrailPercent         = 92.0
+	DefaultDiskGuardrailCooldownMinutes = 30
+)
 
 // Known values of Policy.ForbiddenOptions.
 const (
@@ -48,6 +56,28 @@ type Policy struct {
 	ProbeAllowlist []string `yaml:"probe_allowlist"`
 	// Container options to refuse, see Opt* constants.
 	ForbiddenOptions []string `yaml:"forbidden_options"`
+	// Disk usage percent that triggers autonomous pruning of dangling images
+	// and BuildKit build cache (default 92; 0 disables; valid 0 or 50..99).
+	DiskGuardrailPercent *float64 `yaml:"disk_guardrail_percent"`
+	// Minimum minutes between autonomous disk guardrail prunes (default 30).
+	DiskGuardrailCooldownMinutes int `yaml:"disk_guardrail_cooldown_minutes"`
+}
+
+// EffectiveDiskGuardrailPercent returns the configured threshold, or the default
+// when unset. Zero means disabled.
+func (p Policy) EffectiveDiskGuardrailPercent() float64 {
+	if p.DiskGuardrailPercent == nil {
+		return DefaultDiskGuardrailPercent
+	}
+	return *p.DiskGuardrailPercent
+}
+
+// EffectiveDiskGuardrailCooldown returns the cooldown between guardrail prunes.
+func (p Policy) EffectiveDiskGuardrailCooldown() time.Duration {
+	if p.DiskGuardrailCooldownMinutes <= 0 {
+		return DefaultDiskGuardrailCooldownMinutes * time.Minute
+	}
+	return time.Duration(p.DiskGuardrailCooldownMinutes) * time.Minute
 }
 
 // Config is the whole agent.yaml.
@@ -88,6 +118,13 @@ func (c *Config) Finalize() {
 	}
 	if len(c.Policy.AllowedLogDrivers) == 0 {
 		c.Policy.AllowedLogDrivers = []string{"json-file", "local", "none"}
+	}
+	if c.Policy.DiskGuardrailPercent == nil {
+		v := DefaultDiskGuardrailPercent
+		c.Policy.DiskGuardrailPercent = &v
+	}
+	if c.Policy.DiskGuardrailCooldownMinutes == 0 {
+		c.Policy.DiskGuardrailCooldownMinutes = DefaultDiskGuardrailCooldownMinutes
 	}
 }
 
@@ -130,6 +167,15 @@ func (c *Config) Validate() error {
 		if !filepath.IsAbs(p) {
 			return fmt.Errorf("policy path %q must be absolute", p)
 		}
+	}
+	if p := c.Policy.DiskGuardrailPercent; p != nil {
+		v := *p
+		if math.IsNaN(v) || math.IsInf(v, 0) || (v != 0 && (v < 50 || v > 99)) {
+			return fmt.Errorf("policy.disk_guardrail_percent must be 0 (disabled) or between 50 and 99")
+		}
+	}
+	if c.Policy.DiskGuardrailCooldownMinutes < 1 {
+		return fmt.Errorf("policy.disk_guardrail_cooldown_minutes must be at least 1")
 	}
 	if _, err := c.ReleaseKey(); err != nil {
 		return err

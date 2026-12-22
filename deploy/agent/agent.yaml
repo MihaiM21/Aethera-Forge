@@ -50,3 +50,9 @@ policy:
   # (Privileged mode, host namespaces, devices and cap_add cannot be expressed in
   # the protocol at all.)
   forbidden_options: []
+  # Autonomous disk guardrail: when usage on /, /var/lib/docker, or state_dir
+  # reaches this percent, prune only dangling images and BuildKit build cache
+  # (never volumes, stopped containers, or tagged images). 0 disables; valid 0 or 50..99.
+  # disk_guardrail_percent: 92
+  # Minimum minutes between autonomous disk guardrail prune runs (must be >= 1).
+  # disk_guardrail_cooldown_minutes: 30

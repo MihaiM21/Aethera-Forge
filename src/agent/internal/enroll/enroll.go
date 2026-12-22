@@ -116,7 +116,8 @@ func Enroll(ctx context.Context, p Params) (*state.Identity, error) {
 		renew = DefaultRenewBefore
 	}
 	id := &state.Identity{
-		ServerID: resp.GetServerId(), Endpoint: endpoint, CAFingerprint: pin,
+		ServerID: resp.GetServerId(), Endpoint: endpoint, Endpoints: []string{endpoint},
+		KeepEndpoint: p.KeepEndpoint, CAFingerprint: pin,
 		NotAfter: leaf.NotAfter, RenewBefore: renew,
 	}
 	if err := persist(p.Dir, keyPEM, []byte(resp.GetClientCertificatePem()), caPEM, id); err != nil {
@@ -206,15 +207,16 @@ func NeedsRenewal(id *state.Identity, now time.Time) bool {
 }
 
 // Renew obtains a fresh certificate with a NEW key pair over the current mTLS
-// identity, then replaces key, certificate and identity on disk.
+// identity, then replaces key, certificate and identity on disk. It tries each
+// endpoint in id.ActiveEndpoints() in order until one succeeds.
 func Renew(ctx context.Context, dir state.Dir, trustSystemRoots bool, dialOpts ...grpc.DialOption) (*state.Identity, error) {
 	id, err := dir.LoadIdentity()
 	if err != nil {
 		return nil, err
 	}
-	tlsCfg, err := pki.MTLSConfig(id.Endpoint, dir.CertPath(), dir.KeyPath(), dir.CAPath(), trustSystemRoots)
-	if err != nil {
-		return nil, err
+	endpoints := id.ActiveEndpoints()
+	if len(endpoints) == 0 {
+		return nil, errors.New("identity has no control plane endpoint")
 	}
 	key, keyPEM, err := pki.GenerateKey()
 	if err != nil {
@@ -224,7 +226,29 @@ func Renew(ctx context.Context, dir state.Dir, trustSystemRoots bool, dialOpts .
 	if err != nil {
 		return nil, err
 	}
-	conn, err := grpc.NewClient(id.Endpoint, append([]grpc.DialOption{grpc.WithTransportCredentials(credentials.NewTLS(tlsCfg))}, dialOpts...)...)
+	var lastErr error
+	for _, ep := range endpoints {
+		if ctx.Err() != nil {
+			if lastErr != nil {
+				return nil, lastErr
+			}
+			return nil, ctx.Err()
+		}
+		next, err := renewOnce(ctx, ep, dir, id, key, keyPEM, csr, trustSystemRoots, dialOpts...)
+		if err == nil {
+			return next, nil
+		}
+		lastErr = err
+	}
+	return nil, lastErr
+}
+
+func renewOnce(ctx context.Context, endpoint string, dir state.Dir, id *state.Identity, key *ecdsa.PrivateKey, keyPEM, csr []byte, trustSystemRoots bool, dialOpts ...grpc.DialOption) (*state.Identity, error) {
+	tlsCfg, err := pki.MTLSConfig(endpoint, dir.CertPath(), dir.KeyPath(), dir.CAPath(), trustSystemRoots)
+	if err != nil {
+		return nil, err
+	}
+	conn, err := grpc.NewClient(endpoint, append([]grpc.DialOption{grpc.WithTransportCredentials(credentials.NewTLS(tlsCfg))}, dialOpts...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -245,6 +269,7 @@ func Renew(ctx context.Context, dir state.Dir, trustSystemRoots bool, dialOpts .
 		return nil, fmt.Errorf("renewal response rejected: %w", err)
 	}
 	next := *id
+	next.Endpoints = append([]string(nil), id.Endpoints...)
 	next.NotAfter = leaf.NotAfter
 	if err := persist(dir, keyPEM, []byte(resp.GetClientCertificatePem()), []byte(caPEM), &next); err != nil {
 		return nil, err

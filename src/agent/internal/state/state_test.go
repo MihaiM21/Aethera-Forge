@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -13,13 +14,41 @@ func TestIdentityRoundTripAndMissing(t *testing.T) {
 	if _, err := d.LoadIdentity(); !errors.Is(err, ErrNotEnrolled) {
 		t.Fatalf("err = %v", err)
 	}
-	want := &Identity{ServerID: "s1", Endpoint: "cp:9443", CAFingerprint: "ab", NotAfter: time.Now().UTC().Truncate(time.Second), RenewBefore: time.Hour}
+	want := &Identity{
+		ServerID: "s1", Endpoint: "cp:9443", Endpoints: []string{"cp:9443", "cp2:9443"}, KeepEndpoint: true,
+		CAFingerprint: "ab", NotAfter: time.Now().UTC().Truncate(time.Second), RenewBefore: time.Hour,
+	}
 	if err := d.SaveIdentity(want); err != nil {
 		t.Fatal(err)
 	}
 	got, err := d.LoadIdentity()
-	if err != nil || got.ServerID != "s1" || got.Endpoint != "cp:9443" || !got.NotAfter.Equal(want.NotAfter) || got.RenewBefore != time.Hour {
+	if err != nil || got.ServerID != "s1" || got.Endpoint != "cp:9443" || !got.KeepEndpoint ||
+		!reflect.DeepEqual(got.Endpoints, want.Endpoints) || !got.NotAfter.Equal(want.NotAfter) || got.RenewBefore != time.Hour {
 		t.Fatalf("got %+v err %v", got, err)
+	}
+	if wantMesh := filepath.Join(d.StatePath(), "mesh.json"); d.MeshConfigPath() != wantMesh {
+		t.Fatalf("MeshConfigPath() = %q, want %q", d.MeshConfigPath(), wantMesh)
+	}
+}
+
+func TestIdentityActiveEndpoints(t *testing.T) {
+	cases := []struct {
+		name string
+		id   *Identity
+		want []string
+	}{
+		{"nil", nil, nil},
+		{"fallback to endpoint", &Identity{Endpoint: "cp1:9443"}, []string{"cp1:9443"}},
+		{"dedupes and drops empty", &Identity{Endpoint: "cp1:9443", Endpoints: []string{"cp1:9443", "", "  ", "cp2:9443", "cp1:9443"}}, []string{"cp1:9443", "cp2:9443"}},
+		{"preserves endpoint when omitted from list", &Identity{Endpoint: "cp1:9443", Endpoints: []string{"cp2:9443", "cp3:9443"}}, []string{"cp2:9443", "cp3:9443", "cp1:9443"}},
+		{"empty endpoints and endpoint", &Identity{}, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.id.ActiveEndpoints(); !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("ActiveEndpoints() = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
 

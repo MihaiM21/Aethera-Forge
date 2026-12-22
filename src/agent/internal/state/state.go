@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -25,13 +26,41 @@ func (d Dir) BinPath() string      { return filepath.Join(string(d), "bin") }
 // MeshKeyPath is the WireGuard private key of the private mesh (ADR 0012): mode 0600, never sent or logged.
 func (d Dir) MeshKeyPath() string { return filepath.Join(string(d), "mesh.key") }
 
+// MeshConfigPath is the persisted non-secret WireGuard mesh configuration (ADR 0014): mode 0600, no private key.
+func (d Dir) MeshConfigPath() string { return filepath.Join(d.StatePath(), "mesh.json") }
+
 // Identity is what enrollment leaves behind besides the key and certificates.
 type Identity struct {
 	ServerID      string        `json:"server_id"`
 	Endpoint      string        `json:"endpoint"`
+	Endpoints     []string      `json:"endpoints,omitempty"`
+	KeepEndpoint  bool          `json:"keep_endpoint,omitempty"`
 	CAFingerprint string        `json:"ca_sha256"`
 	NotAfter      time.Time     `json:"not_after"`
 	RenewBefore   time.Duration `json:"renew_before"`
+}
+
+// ActiveEndpoints returns deduplicated non-empty Endpoints, falling back to
+// [Endpoint] if empty, and ensuring Endpoint is included when set.
+func (id *Identity) ActiveEndpoints() []string {
+	if id == nil {
+		return nil
+	}
+	seen := make(map[string]bool, len(id.Endpoints)+1)
+	var out []string
+	add := func(s string) {
+		s = strings.TrimSpace(s)
+		if s == "" || seen[s] {
+			return
+		}
+		seen[s] = true
+		out = append(out, s)
+	}
+	for _, ep := range id.Endpoints {
+		add(ep)
+	}
+	add(id.Endpoint)
+	return out
 }
 
 // ErrNotEnrolled means no identity is stored yet.

@@ -390,6 +390,7 @@ type UpOptions struct {
 	RemoveOrphans bool
 	Wait          bool
 	WaitTimeout   time.Duration
+	Selective     bool
 }
 
 // Up starts the project and returns the resulting service states. With Build set, services that have a build section are
@@ -419,19 +420,56 @@ func (s *Service) Up(ctx context.Context, p *agentv1.ComposeProject, o UpOptions
 		return nil, err
 	}
 
-	if o.Build && len(buildServices(cfg, o.Services)) > 0 {
-		args := pr.argv("build")
-		for _, n := range pr.buildNames {
-			args = append(args, "--build-arg", n) // the value comes from the environment, like the build engine does it
+	var curHashes *projectHashes
+	targetServices := o.Services
+	partial := false
+	if o.Selective && len(o.Services) == 0 && !o.ForceRecreate && o.PullPolicy != agentv1.ComposePullPolicy_COMPOSE_PULL_POLICY_ALWAYS {
+		var unstable map[string]bool
+		curHashes, unstable = computeProjectHashes(cfg, pr)
+		if psRes, perr := s.ps(ctx, pr, p.GetProjectName(), true, errw); perr == nil {
+			plan := s.planSelective(pr, cfg, curHashes, unstable, psRes)
+			switch plan.mode {
+			case selectiveSkipAll:
+				fmt.Fprintln(out, "compose: all services unchanged and running")
+				if err := saveProjectHashes(pr.dir, curHashes); err != nil {
+					fmt.Fprintf(out, "compose: warning: could not save service hashes: %v\n", err)
+				}
+				plan.psRes.CommitSha = pr.commit
+				return plan.psRes, nil
+			case selectivePartial:
+				partial = true
+				targetServices = plan.update
+				fmt.Fprintf(out, "compose: unchanged services kept running: %s; updating: %s\n",
+					strings.Join(plan.kept, ", "), strings.Join(plan.update, ", "))
+			}
 		}
-		env := append(append([]string{"DOCKER_BUILDKIT=1", "BUILDKIT_PROGRESS=plain"}, pr.env...), pr.buildPairs...)
-		args = append(args, o.Services...)
-		if err := s.Runner.Run(ctx, build.Cmd{Name: "docker", Args: args, Dir: pr.dir, Env: env, Stdout: out, Stderr: errw}); err != nil {
-			return nil, fmt.Errorf("compose build: %w", err)
+	}
+
+	if o.Build {
+		buildable := buildServices(cfg, targetServices)
+		if len(buildable) > 0 {
+			args := pr.argv("build")
+			for _, n := range pr.buildNames {
+				args = append(args, "--build-arg", n) // the value comes from the environment, like the build engine does it
+			}
+			env := append(append([]string{"DOCKER_BUILDKIT=1", "BUILDKIT_PROGRESS=plain"}, pr.env...), pr.buildPairs...)
+			if partial {
+				args = append(args, buildable...)
+			} else {
+				args = append(args, targetServices...)
+			}
+			if err := s.Runner.Run(ctx, build.Cmd{Name: "docker", Args: args, Dir: pr.dir, Env: env, Stdout: out, Stderr: errw}); err != nil {
+				return nil, fmt.Errorf("compose build: %w", err)
+			}
 		}
 	}
 
 	args := pr.argv("up", "-d")
+	// Keep --no-deps only when no updated service depends on another updated service,
+	// so Compose still orders startup and health checks for dependent updated services.
+	if partial && !hasInternalDependsOn(cfg, targetServices) {
+		args = append(args, "--no-deps")
+	}
 	switch o.PullPolicy {
 	case agentv1.ComposePullPolicy_COMPOSE_PULL_POLICY_ALWAYS:
 		args = append(args, "--pull", "always")
@@ -443,7 +481,7 @@ func (s *Service) Up(ctx context.Context, p *agentv1.ComposeProject, o UpOptions
 	if o.ForceRecreate {
 		args = append(args, "--force-recreate")
 	}
-	if o.RemoveOrphans {
+	if o.RemoveOrphans && !partial {
 		args = append(args, "--remove-orphans")
 	}
 	if o.Wait {
@@ -452,7 +490,7 @@ func (s *Service) Up(ctx context.Context, p *agentv1.ComposeProject, o UpOptions
 			args = append(args, "--wait-timeout", strconv.Itoa(int(o.WaitTimeout.Seconds())))
 		}
 	}
-	args = append(args, o.Services...)
+	args = append(args, targetServices...)
 	upErr := s.run(ctx, pr, args, out, errw)
 	if upErr != nil && (!o.Wait || ctx.Err() != nil) {
 		return nil, fmt.Errorf("compose up: %w", upErr)
@@ -470,6 +508,14 @@ func (s *Service) Up(ctx context.Context, p *agentv1.ComposeProject, o UpOptions
 			return nil, fmt.Errorf("compose up: %w", upErr)
 		}
 		fmt.Fprintln(out, "compose: every service is running or completed successfully")
+	}
+	if len(o.Services) == 0 {
+		if curHashes == nil {
+			curHashes, _ = computeProjectHashes(cfg, pr)
+		}
+		if err := saveProjectHashes(pr.dir, curHashes); err != nil {
+			fmt.Fprintf(out, "compose: warning: could not save service hashes: %v\n", err)
+		}
 	}
 	res.CommitSha = pr.commit
 	return res, nil
@@ -524,6 +570,9 @@ func (s *Service) Down(ctx context.Context, p *agentv1.ComposeProject, removeVol
 		args = append(args, "--timeout", strconv.Itoa(int(timeout.Seconds())))
 	}
 	if err := s.run(ctx, pr, args, out, errw); err != nil {
+		return err
+	}
+	if err := removeProjectHashes(pr.dir); err != nil {
 		return err
 	}
 	return os.RemoveAll(filepath.Join(pr.dir, checkoutDirName))

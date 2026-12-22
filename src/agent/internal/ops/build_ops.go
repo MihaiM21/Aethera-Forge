@@ -133,7 +133,7 @@ func (d *Deps) composeUp(ctx context.Context, env *dispatch.Env) (*agentv1.Comma
 	}
 	res, err := d.Compose.Up(ctx, req.GetProject(), compose.UpOptions{
 		Services: req.GetServices(), PullPolicy: req.GetPullPolicy(), Build: req.GetBuild(), ForceRecreate: req.GetForceRecreate(),
-		RemoveOrphans: req.GetRemoveOrphans(), Wait: req.GetWait(), WaitTimeout: wait,
+		RemoveOrphans: req.GetRemoveOrphans(), Wait: req.GetWait(), WaitTimeout: wait, Selective: req.GetSelective(),
 	}, out, errw)
 	closeLog(err)
 	if err != nil {
