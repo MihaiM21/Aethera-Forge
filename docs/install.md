@@ -88,9 +88,12 @@ With several servers, turn on the private network in **Settings > Network** so d
 
 ```bash
 aethera status                # containers and version
+aethera doctor                # check Docker, stack health, .env permissions, master key, disk, backups and gRPC port
 aethera logs aethera          # follow a service's log (aethera, postgres, redis, agent, updater)
 aethera backup                # pg_dump into /opt/aethera/backups
+aethera backup-verify <file>  # verify decryption and integrity of an AEB1 backup
 aethera restore <file>        # replace the database with a backup (stops the control plane meanwhile)
+sudo aethera recover --kit <file> --from-s3   # restore from an encrypted recovery kit and the latest S3/R2 backup
 sudo aethera reset-password <email>            # new random password (printed once); clears the lockout, signs the user out everywhere
 printf '%s\n' 'new password, 12+ characters' | sudo aethera reset-password <email> --stdin
 sudo aethera reset-2fa <email>                 # turn two-factor authentication off for someone who lost the phone and the recovery codes

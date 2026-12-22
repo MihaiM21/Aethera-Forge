@@ -18,6 +18,13 @@ Rules worth knowing:
 - A server **with no roles takes everything**. A one-server install never has to think about roles.
 - The installer gives the local server `master` + `build`. It still takes applications and databases, so a fresh install keeps working with "Automatic" server choice.
 - Roles are advice for **new** placements and a check on create and move. Choosing a server by hand against its roles works, and the answer carries a warning. A role never stops or moves something that already runs.
+- Once you have two or more active servers, Settings > System > Resilience flags if the `local` (`master`) server still carries `worker` or `build` roles so you can keep heavy builds and workloads off the control-plane host.
+
+## Multi-endpoint failover and agent autonomy
+
+- Configure `Aethera:Agents:AdditionalEndpoints` (for example `Aethera__Agents__AdditionalEndpoints__0=cp2.example.com:9443`) to advertise secondary control-plane endpoints in `Welcome`. Remote agents persist the list in `enrollment.json` and fail over across endpoints automatically without re-enrollment. The colocated `local` agent enrolled with `--keep-endpoint` stays on loopback.
+- WireGuard configuration applied by the control plane is persisted locally in `<state>/state/mesh.json` (`0600`, public keys and peer metadata only — the private key stays in `mesh.key`). On agent restart or host reboot, `aethera0` is restored before waiting for the control plane.
+- Agents enforce an autonomous disk guardrail (`policy.disk_guardrail_percent`, default `92`, `0` disables; `policy.disk_guardrail_cooldown_minutes`, default `30`) in `/etc/aethera/agent.yaml`. When disk usage crosses the threshold — even while offline — only dangling images and BuildKit build cache are pruned; volumes, stopped containers and tagged images are never deleted.
 
 ## Placement: "Automatic"
 

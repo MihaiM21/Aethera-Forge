@@ -60,10 +60,32 @@ A backup removed by retention, or one that did not succeed, cannot be restored. 
 
 ## Restoring Aethera's own database
 
-The backup of Aethera's own database (Settings > Backups > *Aethera's own database*) is made by the control plane, encrypted with the same key scheme and uploaded to an S3 destination. To restore it, for example on a new machine installed with the **same master key** (`AETHERA_MASTER_KEY` in `/opt/aethera/.env`):
+The backup of Aethera's own database (Settings > Backups > *Aethera's own database*) is made by the control plane, encrypted with the same key scheme and uploaded to an S3 destination. When adding an S3 destination in the UI you can keep *Back up Aethera's own database daily* checked so off-site backups start immediately.
+
+### Encrypted recovery kit and `aethera recover`
+
+In Settings > System > Resilience you can export an **encrypted recovery kit** (`ARK1`, protected with PBKDF2-HMAC-SHA256 + AEB1 and a passphrase of at least 12 characters). It stores the master keyring, CA fingerprint, public endpoint, and (optionally) S3 destination credentials.
+
+On a new machine installed with `install.sh`, restore with a single command:
+
+```sh
+sudo aethera recover --kit aethera-recovery-kit.ark --from-s3
+```
+
+Or using a local backup file downloaded from the bucket:
+
+```sh
+sudo aethera recover --kit aethera-recovery-kit.ark --backup backup.pgdump.aeb
+```
+
+Pass the passphrase at the prompt or via `AETHERA_RECOVERY_PASSPHRASE` (never on the command line). When `--from-s3` is used without S3 credentials in the kit, set `AETHERA_S3_ENDPOINT`, `AETHERA_S3_BUCKET`, `AETHERA_S3_ACCESS_KEY_ID`, `AETHERA_S3_SECRET_ACCESS_KEY` (and optionally `AETHERA_S3_REGION`, `AETHERA_S3_PREFIX`, `AETHERA_S3_FORCE_PATH_STYLE`).
+
+### Manual restore
+
+To restore manually on a new machine installed with the **same master key** (`AETHERA_MASTER_KEY` in `/opt/aethera/.env`):
 
 1. Download the object from the bucket (for example with the Cloudflare dashboard or `aws s3 cp --endpoint-url https://<account id>.r2.cloudflarestorage.com`), e.g. `backup.pgdump.aeb`. Its path is `<folder>/<org>/aethera/controlplane/<UTC time>-<id>.pgdump.aeb`.
-2. Decrypt it with the key the object's header names:
+2. Decrypt it with the key the object's header names (or verify without writing output using `aethera backup-verify backup.pgdump.aeb`):
 
    ```sh
    aethera backup-decrypt backup.pgdump.aeb backup.dump
@@ -77,6 +99,10 @@ The backup of Aethera's own database (Settings > Backups > *Aethera's own databa
    ```
 
 Secrets stored in the database are encrypted with the master key as well, so a restore on a machine with another master key would leave them unreadable: keep the key with the backup.
+
+### Restore verification drill
+
+Aethera can verify the newest successful off-site control-plane backup on demand (**Verify backup now** in Settings > System > Resilience, `POST /api/v1/system/backup-policy/verify`) and on a monthly schedule: it downloads the `.pgdump.aeb` object, validates the SHA-256 and AEB1 authentication, and lists the archive contents with `pg_restore --list` without touching the live database.
 
 ## Object layout and format
 

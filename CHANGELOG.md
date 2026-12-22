@@ -4,6 +4,21 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+- **Multi-endpoint control-plane failover for agents** (`Welcome.control_plane_endpoints`, `Aethera:Agents:AdditionalEndpoints`, `enrollment.json` `endpoints[]`). Remote agents persist the list and fail over across endpoints without re-enrollment; the colocated `local` agent stays on loopback.
+- **Local WireGuard mesh persistence** on agents (`<state>/state/mesh.json`, `0600`, public keys and peer metadata only — private key stays in `mesh.key`). Re-applied on agent startup before waiting for the control plane, and removed when the mesh is removed.
+- **Autonomous agent disk guardrail** (`policy.disk_guardrail_percent`, default `92`, `0` disables; `policy.disk_guardrail_cooldown_minutes`, default `30`). Works while offline and prunes only dangling images and BuildKit build cache (never volumes, stopped containers, or tagged images).
+- **Dead-man's switch** external heartbeat ping (`GET/PUT /api/v1/system/dead-man-switch`, `POST /api/v1/system/dead-man-switch/test`) with encrypted URL storage, SSRF validation, and DB connectivity check before each ping.
+- **Encrypted Recovery Kit (`ARK1`)** (`POST /api/v1/system/recovery-kit`), master key backup confirmation (`POST /api/v1/system/master-key/confirm`), `aethera recover --kit <file> (--backup <file> | --from-s3)`, and host CLI verbs `recovery-kit-decrypt`, `backup-download`, and `backup-verify`.
+- **Restore verification drill** (`backup.verify`, `POST /api/v1/system/backup-policy/verify`, monthly automatic check) validating stored SHA-256, AEB1 decryption, and `pg_restore --list` without touching the live database.
+- **Resilience overview and diagnostics** (`GET /api/v1/system/resilience`, `GET /api/v1/system/doctor`, and `aethera doctor`).
+- **Off-site control-plane backup option on destination creation** (`backupControlPlane` on `POST /api/v1/backup-destinations`, checked by default in the UI when no control-plane backup policy exists yet).
+- **Selective Docker Compose redeploys** (`ComposeUp.selective`), keeping unchanged running services untouched when top-level config and upstream dependencies have not changed.
+- **Release channels (`stable` / `prerelease`)** persisted in `instance_settings` (`GET/PUT /api/v1/system/update-channel`) and update pre-flight checks in `GET /api/v1/system/version`.
+- **Proactive agent certificate expiry alerts** (`AgentCertificateDetector`, warning within 7 days, critical within 2 days or expired, resolved on renewal).
+- **Dedicated-master warning** in Resilience overview and Servers view when two or more active servers exist and the `local` (`master`) server still carries `worker` or `build` roles (or no roles).
+- **Status bar resource meters:** compact live CPU, RAM, and disk usage micro-bars in the bottom status bar aggregated from `GET /api/v1/servers/capacity`, linking to `/servers`.
+
 ## [0.2.6] - 2026-12-22
 
 Update with *Update to 0.2.6* in Settings or `aethera update`. No database migration and no agent protocol change.
