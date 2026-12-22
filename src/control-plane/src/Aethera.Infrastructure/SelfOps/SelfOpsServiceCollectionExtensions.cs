@@ -1,8 +1,10 @@
 using Aethera.Domain;
 using Aethera.Infrastructure.Jobs;
+using Aethera.Infrastructure.Notifications;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -29,6 +31,18 @@ public static class SelfOpsServiceCollectionExtensions
 
         services.AddHostedService<UpdateCheckService>();
         services.AddHostedService(sp => sp.GetRequiredService<MaintenanceService>());
+        services.TryAddSingleton(sp =>
+        {
+            var notificationOptions = sp.GetRequiredService<IOptions<NotificationOptions>>();
+            return new DeadManSwitchService(
+                WebhookSender.CreateClient(notificationOptions.Value),
+                sp.GetRequiredService<IServiceScopeFactory>(),
+                notificationOptions,
+                sp.GetRequiredService<IClock>(),
+                sp.GetRequiredService<IHostEnvironment>(),
+                sp.GetRequiredService<ILogger<DeadManSwitchService>>());
+        });
+        services.AddHostedService(sp => sp.GetRequiredService<DeadManSwitchService>());
         services.AddHostedService<LocalServerAutoEnroller>();
         services.TryAddSingleton<LocalAgentBeacon>();
         services.AddHostedService(sp => sp.GetRequiredService<LocalAgentBeacon>());

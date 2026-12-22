@@ -34,6 +34,7 @@ public sealed class SessionTests(GatewayFixture fixture)
         Assert.Equal(200UL, welcome.LogInitialWindowBytes);
         Assert.Equal(1000U, welcome.LogChunkMaxBytes);
         Assert.NotEmpty(welcome.ConfigVersion);
+        Assert.NotEmpty(welcome.ControlPlaneEndpoints);
         Assert.InRange((welcome.ServerTime.ToDateTimeOffset() - DateTimeOffset.UtcNow).Duration().TotalSeconds, 0, 5);
 
         // A heartbeat can mark the server connected before the connect bookkeeping stored the hello's version: wait for both.

@@ -113,7 +113,7 @@ public sealed class CommandMapper
                 c.ComposeUp = new P.ComposeUp
                 {
                     Project = m.Project.ToProto(), PullPolicy = (P.ComposePullPolicy)(int)m.PullPolicy, Build = m.Build, ForceRecreate = m.ForceRecreate,
-                    RemoveOrphans = m.RemoveOrphans, Wait = m.Wait, WaitTimeout = m.WaitTimeout.ToProto(),
+                    RemoveOrphans = m.RemoveOrphans, Wait = m.Wait, WaitTimeout = m.WaitTimeout.ToProto(), Selective = m.Selective,
                 };
                 if (m.Services is not null) c.ComposeUp.Services.Add(m.Services);
             },

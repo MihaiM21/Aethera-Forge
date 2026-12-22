@@ -39,6 +39,9 @@ public sealed record CreateBackupDestinationRequest
 
     public bool? ForcePathStyle { get; init; }
     public bool? IsDefault { get; init; }
+
+    /// <summary>When true for an S3 destination and no control-plane backup policy exists yet, creates an enabled daily 03:00 UTC policy pointing at it.</summary>
+    public bool? BackupControlPlane { get; init; }
 }
 
 public sealed record UpdateBackupDestinationRequest

@@ -7,6 +7,7 @@ using Aethera.Api.Security;
 using Aethera.Domain;
 using Aethera.Infrastructure.Backups;
 using Aethera.Infrastructure.Persistence;
+using Aethera.Infrastructure.Scheduling;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 
@@ -44,7 +45,7 @@ internal static class BackupDestinationEndpoints
     }
 
     private static async Task<Created<BackupDestinationResponse>> Create(
-        CreateBackupDestinationRequest request, HttpContext http, AetheraDbContext db, ICurrentActor actor, IAuditLog audit, SecretVault vault, CancellationToken ct)
+        CreateBackupDestinationRequest request, HttpContext http, AetheraDbContext db, ICurrentActor actor, IAuditLog audit, SecretVault vault, IClock clock, CancellationToken ct)
     {
         var org = actor.Org();
         var name = request.Name!.Trim();
@@ -71,8 +72,31 @@ internal static class BackupDestinationEndpoints
         var makeDefault = request.IsDefault ?? !await db.BackupDestinations.AnyAsync(d => d.OrganizationId == org, ct);
         if (makeDefault) await SetDefaultAsync(db, org, destination, ct);
 
+        BackupPolicy? createdControlPlanePolicy = null;
+        if (request.BackupControlPlane == true && kind == BackupDestinationKind.S3
+            && !await db.BackupPolicies.AnyAsync(p => p.OrganizationId == org && p.Kind == BackupKind.ControlPlane, ct))
+        {
+            var now = clock.UtcNow;
+            var schedule = CronSchedule.Parse(BackupPolicyRules.DefaultSchedule, "UTC");
+            createdControlPlanePolicy = new BackupPolicy
+            {
+                OrganizationId = org,
+                Kind = BackupKind.ControlPlane,
+                DestinationId = destination.Id,
+                Destination = destination,
+                Enabled = true,
+                Schedule = BackupPolicyRules.DefaultSchedule,
+                TimeZone = "UTC",
+                KeepDaily = 7,
+                KeepWeekly = 4,
+                KeepMonthly = 6,
+                NextRunAt = schedule.Next(now),
+            };
+            db.BackupPolicies.Add(createdControlPlanePolicy);
+        }
+
         await audit.RecordAsync("backup_destination.created", "backup_destination", destination.Id,
-            new { name, kind, endpoint = destination.Endpoint, bucket = destination.Bucket, isDefault = destination.IsDefault }, ct);
+            new { name, kind, endpoint = destination.Endpoint, bucket = destination.Bucket, isDefault = destination.IsDefault, backupControlPlane = createdControlPlanePolicy is not null }, ct);
         http.SetETag(destination.RowVersion);
         return TypedResults.Created(ResourceHttp.Path("backup-destinations", destination.Id), ToResponse(destination));
     }

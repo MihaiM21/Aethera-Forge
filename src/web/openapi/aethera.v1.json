@@ -15031,6 +15031,595 @@
         "x-required-scope": "admin"
       }
     },
+    "/api/v1/system/recovery-kit": {
+      "post": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Export an encrypted ARK1 recovery kit containing the master keyring and bootstrap parameters",
+        "operationId": "exportRecoveryKit",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportRecoveryKitRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated (auth.unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role or token scope insufficient (auth.forbidden, auth.insufficient_scope).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (internal.error).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": [ ]
+          },
+          {
+            "bearerAuth": [ ]
+          }
+        ],
+        "x-required-scope": "admin"
+      }
+    },
+    "/api/v1/system/dead-man-switch": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Read dead-man's switch configuration and last heartbeat status (the secret URL is never returned)",
+        "operationId": "getDeadManSwitch",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeadManSwitchDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated (auth.unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role or token scope insufficient (auth.forbidden, auth.insufficient_scope).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (internal.error).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": [ ]
+          },
+          {
+            "bearerAuth": [ ]
+          }
+        ],
+        "x-required-scope": "read"
+      },
+      "put": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Configure the outbound dead-man's switch heartbeat URL and interval",
+        "operationId": "updateDeadManSwitch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDeadManSwitchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeadManSwitchDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated (auth.unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role or token scope insufficient (auth.forbidden, auth.insufficient_scope).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed (validation.failed).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (internal.error).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": [ ]
+          },
+          {
+            "bearerAuth": [ ]
+          }
+        ],
+        "x-required-scope": "admin"
+      }
+    },
+    "/api/v1/system/dead-man-switch/test": {
+      "post": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Send one dead-man's switch heartbeat now",
+        "operationId": "testDeadManSwitch",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeadManSwitchTestDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated (auth.unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role or token scope insufficient (auth.forbidden, auth.insufficient_scope).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (internal.error).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": [ ]
+          },
+          {
+            "bearerAuth": [ ]
+          }
+        ],
+        "x-required-scope": "admin"
+      }
+    },
+    "/api/v1/system/master-key/confirm": {
+      "post": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Record that an administrator verified an off-host copy of the current master key version",
+        "operationId": "confirmMasterKey",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MasterKeyConfirmationDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated (auth.unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role or token scope insufficient (auth.forbidden, auth.insufficient_scope).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (internal.error).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": [ ]
+          },
+          {
+            "bearerAuth": [ ]
+          }
+        ],
+        "x-required-scope": "admin"
+      }
+    },
+    "/api/v1/system/update-channel": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Get the active release update channel (stable or prerelease)",
+        "operationId": "getUpdateChannel",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateChannelDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated (auth.unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role or token scope insufficient (auth.forbidden, auth.insufficient_scope).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (internal.error).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": [ ]
+          },
+          {
+            "bearerAuth": [ ]
+          }
+        ],
+        "x-required-scope": "read"
+      },
+      "put": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Switch the release update channel (stable or prerelease) and check immediately",
+        "operationId": "setUpdateChannel",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetUpdateChannelRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateChannelDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated (auth.unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role or token scope insufficient (auth.forbidden, auth.insufficient_scope).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed (validation.failed).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (internal.error).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": [ ]
+          },
+          {
+            "bearerAuth": [ ]
+          }
+        ],
+        "x-required-scope": "admin"
+      }
+    },
+    "/api/v1/system/doctor": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Run host and control-plane resilience diagnostics",
+        "operationId": "getSystemDoctor",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DoctorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated (auth.unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role or token scope insufficient (auth.forbidden, auth.insufficient_scope).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (internal.error).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": [ ]
+          },
+          {
+            "bearerAuth": [ ]
+          }
+        ],
+        "x-required-scope": "read"
+      }
+    },
+    "/api/v1/system/resilience": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Summary of backups, recovery verification, master key confirmation, dead-man's switch, expiring agents and master role status",
+        "operationId": "getSystemResilience",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResilienceOverviewDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated (auth.unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role or token scope insufficient (auth.forbidden, auth.insufficient_scope).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (internal.error).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": [ ]
+          },
+          {
+            "bearerAuth": [ ]
+          }
+        ],
+        "x-required-scope": "read"
+      }
+    },
     "/api/v1/notifications/email": {
       "get": {
         "tags": [
@@ -17149,6 +17738,76 @@
           }
         ],
         "x-required-scope": "write"
+      }
+    },
+    "/api/v1/system/backup-policy/verify": {
+      "post": {
+        "tags": [
+          "Backups"
+        ],
+        "summary": "Run a restore verification drill against the newest succeeded off-site control-plane backup",
+        "operationId": "verifySystemBackupPolicy",
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated (auth.unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role or token scope insufficient (auth.forbidden, auth.insufficient_scope).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (internal.error).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": [ ]
+          },
+          {
+            "bearerAuth": [ ]
+          }
+        ],
+        "x-required-scope": "admin"
       }
     },
     "/api/v1/backup-runs": {
@@ -22041,6 +22700,12 @@
               "null",
               "boolean"
             ]
+          },
+          "backupControlPlane": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },
@@ -22877,6 +23542,87 @@
         "properties": {
           "token": {
             "type": "string"
+          }
+        }
+      },
+      "DeadManSwitchDto": {
+        "required": [
+          "enabled",
+          "intervalSeconds",
+          "hasUrl",
+          "targetHost",
+          "lastPingAt",
+          "lastPingOk",
+          "lastPingError"
+        ],
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "intervalSeconds": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "hasUrl": {
+            "type": "boolean"
+          },
+          "targetHost": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastPingAt": {
+            "format": "date-time"
+          },
+          "lastPingOk": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "lastPingError": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "DeadManSwitchTestDto": {
+        "required": [
+          "ok",
+          "statusCode",
+          "error",
+          "testedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "statusCode": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "error": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "testedAt": {
+            "format": "date-time"
           }
         }
       },
@@ -23966,6 +24712,51 @@
           }
         }
       },
+      "DoctorCheckDto": {
+        "required": [
+          "id",
+          "name",
+          "status",
+          "message"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "DoctorResponseDto": {
+        "required": [
+          "checkedAt",
+          "status",
+          "checks"
+        ],
+        "type": "object",
+        "properties": {
+          "checkedAt": {
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string"
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DoctorCheckDto"
+            }
+          }
+        }
+      },
       "DomainCertificateResponse": {
         "required": [
           "status",
@@ -24349,6 +25140,53 @@
           },
           "updatedAt": {
             "format": "date-time"
+          }
+        }
+      },
+      "ExpiringAgentDto": {
+        "required": [
+          "serverId",
+          "name",
+          "expiresAt",
+          "daysRemaining",
+          "expired"
+        ],
+        "type": "object",
+        "properties": {
+          "serverId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time"
+          },
+          "daysRemaining": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "expired": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ExportRecoveryKitRequest": {
+        "type": "object",
+        "properties": {
+          "passphrase": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "includeS3Credentials": {
+            "type": "boolean"
           }
         }
       },
@@ -25230,6 +26068,67 @@
       "JsonObject": {
         "type": "object"
       },
+      "LastVerifyDto": {
+        "required": [
+          "at",
+          "status",
+          "runId",
+          "objectKey",
+          "rawSizeBytes",
+          "archiveEntries",
+          "pgRestoreChecked",
+          "error"
+        ],
+        "type": "object",
+        "properties": {
+          "at": {
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string"
+          },
+          "runId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "objectKey": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rawSizeBytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "archiveEntries": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "pgRestoreChecked": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "LatestMetricsResponse": {
         "required": [
           "serverId",
@@ -25547,6 +26446,34 @@
               "string"
             ],
             "format": "int32"
+          }
+        }
+      },
+      "MasterKeyConfirmationDto": {
+        "required": [
+          "confirmedAt",
+          "masterKeyVersion",
+          "confirmedByUserId"
+        ],
+        "type": "object",
+        "properties": {
+          "confirmedAt": {
+            "format": "date-time"
+          },
+          "masterKeyVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "confirmedByUserId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -26960,6 +27887,25 @@
           }
         }
       },
+      "PreflightCheckDto": {
+        "required": [
+          "name",
+          "status",
+          "message"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
       "PreviewDeploymentDto": {
         "required": [
           "id",
@@ -27921,6 +28867,132 @@
           },
           "publishedAt": {
             "format": "date-time"
+          }
+        }
+      },
+      "ResilienceOverviewDto": {
+        "required": [
+          "masterKeyVersion",
+          "masterKeyCount",
+          "masterKeyConfirmedAt",
+          "masterKeyConfirmedVersion",
+          "hasOffSiteBackupPolicy",
+          "offSiteBackupEnabled",
+          "lastOffSiteBackupAt",
+          "lastOffSiteBackupStatus",
+          "lastVerify",
+          "deadManSwitch",
+          "expiringAgents",
+          "masterHasWorkloadRoles",
+          "activeServerCount",
+          "localServerId",
+          "localServerRoles",
+          "readyCount",
+          "totalChecks"
+        ],
+        "type": "object",
+        "properties": {
+          "masterKeyVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "masterKeyCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "masterKeyConfirmedAt": {
+            "format": "date-time"
+          },
+          "masterKeyConfirmedVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "hasOffSiteBackupPolicy": {
+            "type": "boolean"
+          },
+          "offSiteBackupEnabled": {
+            "type": "boolean"
+          },
+          "lastOffSiteBackupAt": {
+            "format": "date-time"
+          },
+          "lastOffSiteBackupStatus": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastVerify": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LastVerifyDto"
+              }
+            ]
+          },
+          "deadManSwitch": {
+            "$ref": "#/components/schemas/DeadManSwitchDto"
+          },
+          "expiringAgents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExpiringAgentDto"
+            }
+          },
+          "masterHasWorkloadRoles": {
+            "type": "boolean"
+          },
+          "activeServerCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "localServerId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "localServerRoles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServerRole"
+            }
+          },
+          "readyCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "totalChecks": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -29794,6 +30866,17 @@
           }
         }
       },
+      "SetUpdateChannelRequest": {
+        "type": "object",
+        "properties": {
+          "channel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "SetUserRoleRequest": {
         "required": [
           "role"
@@ -30115,6 +31198,19 @@
           },
           "updater": {
             "$ref": "#/components/schemas/UpdaterDto"
+          },
+          "channel": {
+            "type": "string",
+            "default": "stable"
+          },
+          "preflight": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/PreflightCheckDto"
+            }
           }
         }
       },
@@ -30404,6 +31500,39 @@
           }
         }
       },
+      "UpdateChannelDto": {
+        "required": [
+          "channel",
+          "latestVersion",
+          "updateAvailable",
+          "checkedAt",
+          "checkError"
+        ],
+        "type": "object",
+        "properties": {
+          "channel": {
+            "type": "string"
+          },
+          "latestVersion": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "updateAvailable": {
+            "type": "boolean"
+          },
+          "checkedAt": {
+            "format": "date-time"
+          },
+          "checkError": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "UpdateChannelRequest": {
         "type": "object",
         "properties": {
@@ -30462,6 +31591,32 @@
               "string"
             ],
             "format": "uuid"
+          }
+        }
+      },
+      "UpdateDeadManSwitchRequest": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "intervalSeconds": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "url": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "clearUrl": {
+            "type": "boolean"
           }
         }
       },

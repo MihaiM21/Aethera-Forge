@@ -23,6 +23,9 @@ public sealed class AgentGatewayOptions
     /// </summary>
     public string? PublicEndpoint { get; set; }
 
+    /// <summary>Additional <c>host:port</c> failover endpoints sent after <see cref="EffectivePublicEndpoint"/> in <c>Welcome.control_plane_endpoints</c> (ADR 0014).</summary>
+    public string[] AdditionalEndpoints { get; set; } = [];
+
     /// <summary>
     /// Connect the machine the control plane runs on as the <c>local</c> server as soon as the first owner has registered, when the agent
     /// container of the compose project is waiting for it. Off: only the "Use this machine" button does it.
@@ -129,6 +132,26 @@ public sealed class AgentGatewayOptions
 
     /// <summary>The endpoint agents dial, never empty.</summary>
     public string EffectivePublicEndpoint => string.IsNullOrWhiteSpace(PublicEndpoint) ? $"localhost:{GrpcPort}" : PublicEndpoint.Trim();
+
+    /// <summary>Ordered, deduplicated control-plane endpoints: primary first, then trimmed non-empty <see cref="AdditionalEndpoints"/>.</summary>
+    public IReadOnlyList<string> AllEndpoints
+    {
+        get
+        {
+            var result = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            void Add(string? value)
+            {
+                var trimmed = value?.Trim();
+                if (!string.IsNullOrEmpty(trimmed) && seen.Add(trimmed)) result.Add(trimmed);
+            }
+
+            Add(EffectivePublicEndpoint);
+            if (AdditionalEndpoints is not null)
+                foreach (var endpoint in AdditionalEndpoints) Add(endpoint);
+            return result;
+        }
+    }
 }
 
 /// <summary>

@@ -118,14 +118,19 @@ public sealed class AgentSessionHandler(
         return await db.Servers.AsNoTracking().AnyAsync(s => s.Id == serverId, cancellationToken);
     }
 
-    private P.Welcome BuildWelcome(AgentSession session) => new()
+    private P.Welcome BuildWelcome(AgentSession session)
     {
-        ServerId = session.ServerId.ToString("D"), SessionId = session.SessionId,
-        HeartbeatInterval = Duration.FromTimeSpan(_options.Heartbeat), MetricsInterval = Duration.FromTimeSpan(TimeSpan.FromSeconds(_options.MetricsSeconds)),
-        DiscoveryInterval = Duration.FromTimeSpan(TimeSpan.FromSeconds(_options.DiscoverySeconds)), MaxConcurrentCommands = (uint)_options.MaxConcurrentCommands,
-        LogChunkMaxBytes = (uint)_options.LogChunkMaxBytes, LogInitialWindowBytes = (ulong)_options.LogInitialWindowBytes, ConfigVersion = ConfigVersion(),
-        ServerTime = Timestamp.FromDateTimeOffset(clock.UtcNow), MinAgentVersion = _options.MinAgentVersion,
-    };
+        var welcome = new P.Welcome
+        {
+            ServerId = session.ServerId.ToString("D"), SessionId = session.SessionId,
+            HeartbeatInterval = Duration.FromTimeSpan(_options.Heartbeat), MetricsInterval = Duration.FromTimeSpan(TimeSpan.FromSeconds(_options.MetricsSeconds)),
+            DiscoveryInterval = Duration.FromTimeSpan(TimeSpan.FromSeconds(_options.DiscoverySeconds)), MaxConcurrentCommands = (uint)_options.MaxConcurrentCommands,
+            LogChunkMaxBytes = (uint)_options.LogChunkMaxBytes, LogInitialWindowBytes = (ulong)_options.LogInitialWindowBytes, ConfigVersion = ConfigVersion(),
+            ServerTime = Timestamp.FromDateTimeOffset(clock.UtcNow), MinAgentVersion = _options.MinAgentVersion,
+        };
+        welcome.ControlPlaneEndpoints.AddRange(_options.AllEndpoints);
+        return welcome;
+    }
 
     /// <summary>A short hash of the server-driven settings, echoed in <c>Heartbeat.config_version</c>.</summary>
     private string ConfigVersion() => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(

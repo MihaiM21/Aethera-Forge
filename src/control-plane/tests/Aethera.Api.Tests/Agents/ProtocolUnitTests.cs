@@ -126,7 +126,7 @@ public sealed class CommandMapperTests
             [new NetworkConnectCommand("net", "web", ["alias"]), Command.RequestOneofCase.NetworkConnect],
             [new NetworkDisconnectCommand("net", "web"), Command.RequestOneofCase.NetworkDisconnect],
             [new NetworkPruneCommand(), Command.RequestOneofCase.NetworkPrune],
-            [new ComposeUpCommand(Project, ["web"]), Command.RequestOneofCase.ComposeUp],
+            [new ComposeUpCommand(Project, ["web"], Selective: true), Command.RequestOneofCase.ComposeUp],
             [new ComposeDownCommand(Project, true), Command.RequestOneofCase.ComposeDown],
             [new ComposePsCommand(Project), Command.RequestOneofCase.ComposePs],
             [new ComposePullCommand(Project), Command.RequestOneofCase.ComposePull],

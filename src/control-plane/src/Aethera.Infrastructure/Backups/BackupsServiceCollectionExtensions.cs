@@ -16,13 +16,18 @@ public static class BackupsServiceCollectionExtensions
         services.Configure<BackupOptions>(configuration.GetSection(BackupOptions.Section));
         services.TryAddSingleton<IBackupObjectStore, S3BackupObjectStore>();
         services.TryAddSingleton<IControlPlaneDump, PgDumpControlPlaneDump>();
+        services.TryAddSingleton<IPgRestoreLister, PgRestoreLister>();
         services.TryAddScoped<BackupSecretReader>();
         services.TryAddScoped<WorkloadContainers>();
         services.TryAddScoped<BackupRunner>();
+        services.TryAddScoped<ControlPlaneBackupVerifier>();
         services.TryAddScoped<BackupJobService>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IJobHandler, BackupRunJobHandler>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IJobHandler, BackupVerifyJobHandler>());
         services.TryAddSingleton<BackupScheduler>();
         services.AddHostedService(sp => sp.GetRequiredService<BackupScheduler>());
+        services.TryAddSingleton<BackupVerifyScheduler>();
+        services.AddHostedService(sp => sp.GetRequiredService<BackupVerifyScheduler>());
         return services;
     }
 }

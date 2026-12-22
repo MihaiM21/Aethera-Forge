@@ -27,6 +27,8 @@ public sealed class FakeObjectStore : IBackupObjectStore
 
     public Dictionary<string, byte[]> Uploaded { get; } = [];
 
+    public Dictionary<string, DateTimeOffset> LastModified { get; } = [];
+
     public List<string> Deleted { get; } = [];
 
     public void Reset()
@@ -36,6 +38,7 @@ public sealed class FakeObjectStore : IBackupObjectStore
             TestResult = new StoreTestResult(true, null);
             Tested.Clear();
             Uploaded.Clear();
+            LastModified.Clear();
             Deleted.Clear();
         }
     }
@@ -49,7 +52,36 @@ public sealed class FakeObjectStore : IBackupObjectStore
     public async Task UploadFileAsync(S3Target target, string key, string path, CancellationToken cancellationToken)
     {
         var bytes = await File.ReadAllBytesAsync(path, cancellationToken);
-        lock (_gate) Uploaded[key] = bytes;
+        lock (_gate)
+        {
+            Uploaded[key] = bytes;
+            LastModified[key] = DateTimeOffset.UtcNow;
+        }
+    }
+
+    public async Task DownloadFileAsync(S3Target target, string key, string path, CancellationToken cancellationToken)
+    {
+        byte[] bytes;
+        lock (_gate)
+        {
+            if (!Uploaded.TryGetValue(key, out var found))
+                throw new FileNotFoundException($"Object '{key}' does not exist in fake store.");
+            bytes = found;
+        }
+
+        await File.WriteAllBytesAsync(path, bytes, cancellationToken);
+    }
+
+    public Task<IReadOnlyList<StoredBackupObject>> ListObjectsAsync(S3Target target, string prefix, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            var items = Uploaded
+                .Where(kv => string.IsNullOrEmpty(prefix) || kv.Key.StartsWith(prefix, StringComparison.Ordinal))
+                .Select(kv => new StoredBackupObject(kv.Key, kv.Value.LongLength, LastModified.GetValueOrDefault(kv.Key, DateTimeOffset.UtcNow)))
+                .ToList();
+            return Task.FromResult<IReadOnlyList<StoredBackupObject>>(items);
+        }
     }
 
     public Task DeleteAsync(S3Target target, IReadOnlyCollection<string> keys, CancellationToken cancellationToken)

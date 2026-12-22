@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using Aethera.Domain;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -19,7 +20,11 @@ public sealed record ReleaseInfo(string Version, string Tag, string Url, string?
 /// </summary>
 public sealed class ReleaseChecker(HttpClient http, IOptions<UpdateOptions> options, IClock clock, ILogger<ReleaseChecker> logger)
 {
+    public const string StableChannel = "stable";
+    public const string PrereleaseChannel = "prerelease";
+
     private readonly object _gate = new();
+    private bool _includePrereleases = options.Value.IncludePrereleases;
     private ReleaseInfo? _latest;
     private DateTimeOffset? _checkedAt;
     private string? _error;
@@ -30,6 +35,27 @@ public sealed class ReleaseChecker(HttpClient http, IOptions<UpdateOptions> opti
     public DateTimeOffset? CheckedAt { get { lock (_gate) return _checkedAt; } }
     public string? LastError { get { lock (_gate) return _error; } }
     public bool Enabled => options.Value.Enabled;
+    public bool IncludePrereleases { get { lock (_gate) return _includePrereleases; } }
+    public string Channel => IncludePrereleases ? PrereleaseChannel : StableChannel;
+
+    /// <summary>Switches between <c>stable</c> and <c>prerelease</c>, clearing cached release state when the value changes.</summary>
+    public void SetChannel(string channel)
+    {
+        var include = channel switch
+        {
+            StableChannel => false,
+            PrereleaseChannel => true,
+            _ => throw new ArgumentException($"Unknown update channel '{channel}'. Expected '{StableChannel}' or '{PrereleaseChannel}'.", nameof(channel)),
+        };
+        lock (_gate)
+        {
+            if (_includePrereleases == include) return;
+            _includePrereleases = include;
+            _latest = null;
+            _checkedAt = null;
+            _error = null;
+        }
+    }
 
     /// <summary>True when <see cref="Latest"/> has higher precedence than the running version.</summary>
     public bool UpdateAvailable
@@ -76,7 +102,7 @@ public sealed class ReleaseChecker(HttpClient http, IOptions<UpdateOptions> opti
         var repo = settings.Repository.Trim('/');
         if (repo.Count(c => c == '/') != 1 || repo.Any(char.IsWhiteSpace)) throw new InvalidOperationException($"Aethera:Updates:Repository must be 'owner/name', not '{settings.Repository}'.");
         var baseUrl = settings.ApiBaseUrl.TrimEnd('/');
-        var url = settings.IncludePrereleases ? $"{baseUrl}/repos/{repo}/releases?per_page=20" : $"{baseUrl}/repos/{repo}/releases/latest";
+        var url = IncludePrereleases ? $"{baseUrl}/repos/{repo}/releases?per_page=20" : $"{baseUrl}/repos/{repo}/releases/latest";
 
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
@@ -139,7 +165,8 @@ public sealed class ReleaseChecker(HttpClient http, IOptions<UpdateOptions> opti
 }
 
 /// <summary>Checks for a new release shortly after start and then every <see cref="UpdateOptions.IntervalHours"/>.</summary>
-public sealed class UpdateCheckService(ReleaseChecker checker, IOptions<UpdateOptions> options, ILogger<UpdateCheckService> logger) : BackgroundService
+public sealed class UpdateCheckService(
+    ReleaseChecker checker, IOptions<UpdateOptions> options, ILogger<UpdateCheckService> logger, IServiceScopeFactory? scopes = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -148,6 +175,20 @@ public sealed class UpdateCheckService(ReleaseChecker checker, IOptions<UpdateOp
         {
             // Not at the very first second: start-up has better things to do, and a crash loop must not hammer GitHub.
             await Task.Delay(TimeSpan.FromSeconds(30), stoppingToken);
+            if (scopes is not null)
+            {
+                try
+                {
+                    await using var scope = scopes.CreateAsyncScope();
+                    var db = scope.ServiceProvider.GetService(typeof(Persistence.AetheraDbContext)) as Persistence.AetheraDbContext;
+                    if (db is not null && await ResilienceStore.GetUpdateChannelAsync(db, stoppingToken) is { } savedChannel)
+                        checker.SetChannel(savedChannel);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    logger.LogWarning(ex, "Could not load persisted update channel; continuing with {Channel}", checker.Channel);
+                }
+            }
             using var timer = new PeriodicTimer(options.Value.Interval);
             do
             {
