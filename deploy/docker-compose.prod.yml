@@ -52,6 +52,8 @@ services:
       Aethera__Agents__AutoLocalServer: ${AETHERA_AUTO_LOCAL_SERVER:-true}
       # AES-256 key (base64, 32 bytes) that encrypts secrets and the internal CA key. Losing it makes stored secrets unreadable.
       AETHERA_MASTER_KEY: ${AETHERA_MASTER_KEY:?set by install.sh}
+      Aethera__Security__MasterKeyVersion: ${AETHERA_MASTER_KEY_VERSION:-}
+      Aethera__Security__CurrentMasterKeyVersion: ${AETHERA_CURRENT_MASTER_KEY_VERSION:-}
       # Where new releases are looked up: GitHub by default; a mirror or GitHub Enterprise through AETHERA_UPDATE_API_URL; AETHERA_UPDATE_CHECK=false for air-gapped installs.
       # The install command the UI prints for a new server fetches this script; behind HTTPS, set it to https://<domain>/install-agent.sh.
       Aethera__Agents__InstallScriptUrl: ${AETHERA_INSTALL_AGENT_URL:-}
