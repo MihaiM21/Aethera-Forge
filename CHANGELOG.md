@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-22
+
+Update with *Update to 0.3.0* in Settings or `aethera update`. No database migration. Additive agent protocol v1 fields (`Welcome.control_plane_endpoints`, `ComposeUp.selective`): older agents keep working, and updating agents enables multi-endpoint failover, mesh persistence, disk guardrail, and selective Compose deploys.
+
 ### Added
 - **Multi-endpoint control-plane failover for agents** (`Welcome.control_plane_endpoints`, `Aethera:Agents:AdditionalEndpoints`, `enrollment.json` `endpoints[]`). Remote agents persist the list and fail over across endpoints without re-enrollment; the colocated `local` agent stays on loopback.
 - **Local WireGuard mesh persistence** on agents (`<state>/state/mesh.json`, `0600`, public keys and peer metadata only — private key stays in `mesh.key`). Re-applied on agent startup before waiting for the control plane, and removed when the mesh is removed.
