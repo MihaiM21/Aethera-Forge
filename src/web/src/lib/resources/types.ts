@@ -98,6 +98,19 @@ export type UpdaterState = S["UpdaterDto"];
 export type Maintenance = S["MaintenanceDto"];
 export type MaintenanceReport = S["MaintenanceReportDto"];
 export type Backup = S["BackupDto"];
+export type PreflightCheck = S["PreflightCheckDto"];
+export type UpdateChannel = S["UpdateChannelDto"];
+export type SetUpdateChannelRequest = S["SetUpdateChannelRequest"];
+export type ResilienceOverview = S["ResilienceOverviewDto"];
+export type MasterKeyConfirmation = S["MasterKeyConfirmationDto"];
+export type LastVerify = S["LastVerifyDto"];
+export type ExportRecoveryKitRequest = S["ExportRecoveryKitRequest"];
+export type DeadManSwitch = S["DeadManSwitchDto"];
+export type UpdateDeadManSwitchRequest = S["UpdateDeadManSwitchRequest"];
+export type DeadManSwitchTest = S["DeadManSwitchTestDto"];
+export type ExpiringAgent = S["ExpiringAgentDto"];
+export type DoctorCheck = S["DoctorCheckDto"];
+export type DoctorResponse = S["DoctorResponseDto"];
 
 /** The nine pipeline steps in execution order (spec section 5). */
 export const DEPLOYMENT_STEPS: readonly DeploymentStep[] = [

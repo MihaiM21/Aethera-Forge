@@ -11,10 +11,22 @@ import type { BackupsApi } from "@/lib/backups/api";
 import { DESTINATION_PRESETS, destinationInput, hasPlaceholder, presetByKey, type DestinationDraft } from "@/lib/backups/presets";
 import type { BackupDestination } from "@/lib/backups/types";
 
-function draftOf(destination: BackupDestination | null): DestinationDraft {
+function draftOf(destination: BackupDestination | null, hasControlPlanePolicy: boolean): DestinationDraft {
   if (!destination) {
     const r2 = presetByKey("r2")!;
-    return { presetKey: "r2", name: "", endpoint: r2.endpoint, region: r2.region, bucket: "", pathPrefix: "aethera", accessKeyId: "", secretAccessKey: "", forcePathStyle: r2.forcePathStyle, isDefault: false };
+    return {
+      presetKey: "r2",
+      name: "",
+      endpoint: r2.endpoint,
+      region: r2.region,
+      bucket: "",
+      pathPrefix: "aethera",
+      accessKeyId: "",
+      secretAccessKey: "",
+      forcePathStyle: r2.forcePathStyle,
+      isDefault: false,
+      backupControlPlane: !hasControlPlanePolicy,
+    };
   }
   return {
     presetKey: destination.kind === "local" ? "local" : "custom",
@@ -35,14 +47,27 @@ function draftOf(destination: BackupDestination | null): DestinationDraft {
  * region <code>auto</code>). The secret access key is write-only: when editing, an empty field keeps the stored one. "Test connection" is on the list, because
  * it needs a saved destination.
  */
-export function DestinationDialog({ destination, api, onClose, onSaved }: { destination: BackupDestination | null; api: BackupsApi; onClose: () => void; onSaved: () => void }) {
+export function DestinationDialog({
+  destination,
+  api,
+  hasControlPlanePolicy = false,
+  onClose,
+  onSaved,
+}: {
+  destination: BackupDestination | null;
+  api: BackupsApi;
+  hasControlPlanePolicy?: boolean;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
   const editing = destination !== null;
-  const [draft, setDraft] = React.useState<DestinationDraft>(() => draftOf(destination));
+  const [draft, setDraft] = React.useState<DestinationDraft>(() => draftOf(destination, hasControlPlanePolicy));
   const act = useAction();
   const set = (patch: Partial<DestinationDraft>) => setDraft((d) => ({ ...d, ...patch }));
   const preset = presetByKey(draft.presetKey);
   const local = (editing ? destination.kind : preset?.kind ?? "s3") === "local";
   const kind = local ? "local" : "s3";
+  const showControlPlaneOption = !editing && !local && !hasControlPlanePolicy;
 
   function choosePreset(key: string) {
     const p = presetByKey(key);
@@ -61,7 +86,11 @@ export function DestinationDialog({ destination, api, onClose, onSaved }: { dest
           className="grid gap-4"
           onSubmit={async (e) => {
             e.preventDefault();
-            const body = destinationInput(draft, kind, editing);
+            const body = destinationInput(
+              { ...draft, backupControlPlane: showControlPlaneOption ? Boolean(draft.backupControlPlane) : undefined },
+              kind,
+              editing,
+            );
             const ok = await act.runOk(() => (editing ? api.destinations.update(destination.id, body) : api.destinations.create(body)), editing ? "Destination updated" : "Destination added");
             if (ok) {
               onSaved();
@@ -123,6 +152,16 @@ export function DestinationDialog({ destination, api, onClose, onSaved }: { dest
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={draft.isDefault} onChange={(e) => set({ isDefault: e.target.checked })} /> Use as the default for new policies
           </label>
+          {showControlPlaneOption && (
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={Boolean(draft.backupControlPlane)}
+                onChange={(e) => set({ backupControlPlane: e.target.checked })}
+              />{" "}
+              Back up Aethera&apos;s own database here daily (03:00 UTC)
+            </label>
+          )}
 
           <FormError message={act.error} />
           <DialogFooter>

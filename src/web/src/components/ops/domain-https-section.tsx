@@ -31,7 +31,7 @@ function DnsLine({ result }: { result: ProxySettingsUpdated }) {
  * The domain the Aethera UI is served on and the Let's Encrypt account (ADR 0011). Saved here they win over the installer's `.env`; the
  * proxy of the control plane's machine routes the domain at once, and the UI keeps answering on its own port, so a typo cannot lock anyone out.
  */
-export function DomainHttpsSection({ api = resourcesApi }: { api?: ResourcesApi }) {
+export function DomainHttpsSection({ api = resourcesApi, index = "04" }: { api?: ResourcesApi; index?: string }) {
   const settings = usePolled((signal) => api.system.proxySettings({ signal }), "proxy-settings", { intervalMs: 0 });
   const data: ProxySettings | undefined = settings.data;
   const [domain, setDomain] = React.useState("");
@@ -63,7 +63,7 @@ export function DomainHttpsSection({ api = resourcesApi }: { api?: ResourcesApi 
 
   return (
     <section aria-labelledby="domain-https-title" className="grid gap-3">
-      <SectionTitle index="03">
+      <SectionTitle index={index}>
         <span id="domain-https-title">Domain &amp; HTTPS</span>
       </SectionTitle>
       {settings.error && !data && <ErrorPanel error={settings.error} title="Could not load the domain settings" onRetry={() => void settings.refresh()} />}

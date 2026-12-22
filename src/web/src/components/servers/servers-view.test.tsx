@@ -136,4 +136,40 @@ describe("ServersView", () => {
     await screen.findByRole("list", { name: "Servers" });
     await vi.waitFor(() => expect((a.list as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThan(2));
   });
+
+  it("shows a dedicated-master note only when 2+ active servers exist and master carries workload or build roles", async () => {
+    const masterShared = makeServer({ id: "id-local", name: "local", host: "127.0.0.1", roles: ["master", "worker"], lifecycle: "active" });
+    const worker = makeServer({ id: "id-worker", name: "worker-1", host: "203.0.113.11", roles: ["worker"], lifecycle: "active" });
+    const first = render(<ServersView api={api([masterShared, worker])} pollMs={60_000} />);
+    const note = await screen.findByRole("note");
+    expect(note).toHaveTextContent(/Control-plane host shares workload roles/);
+    expect(within(note).getByRole("link", { name: "Server settings" })).toHaveAttribute("href", "/servers/id-local#settings");
+    expect(within(note).getByRole("link", { name: "System resilience" })).toHaveAttribute("href", "/settings#system");
+    first.unmount();
+
+    // Only one active server -> no notice.
+    const single = render(<ServersView api={api([masterShared])} pollMs={60_000} />);
+    await screen.findByRole("list", { name: "Servers" });
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+    single.unmount();
+
+    // Dedicated master + worker -> no notice.
+    const masterOnly = makeServer({ id: "id-local", name: "local", host: "127.0.0.1", roles: ["master"], lifecycle: "active" });
+    const dedicated = render(<ServersView api={api([masterOnly, worker])} pollMs={60_000} />);
+    await screen.findByRole("list", { name: "Servers" });
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+    dedicated.unmount();
+
+    // Second server disabled -> only 1 active server -> no notice.
+    const disabledWorker = makeServer({ ...worker, lifecycle: "disabled" });
+    const oneActive = render(<ServersView api={api([masterShared, disabledWorker])} pollMs={60_000} />);
+    await screen.findByRole("list", { name: "Servers" });
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+    oneActive.unmount();
+
+    // Local server with empty roles and 2 active servers -> notice.
+    const localEmpty = makeServer({ id: "id-local", name: "local", host: "127.0.0.1", roles: [], lifecycle: "active" });
+    render(<ServersView api={api([localEmpty, worker])} pollMs={60_000} />);
+    expect(await screen.findByRole("note")).toHaveTextContent(/has no roles assigned/);
+  });
 });
