@@ -67,10 +67,11 @@ public sealed class DeploymentRun(
                 throw new DeploymentFailure(DeploymentStep.HealthCheck, FailureCodes.HealthTimeout,
                     $"Health check failed after {probe.Attempts} attempts: {probe.Detail}");
         }
-        catch (DeploymentFailure f) when (f.Code != FailureCodes.ServerUnavailable)
+        catch (DeploymentFailure f) when (f.Code != FailureCodes.ServerUnavailable && !ct.IsCancellationRequested)
         {
-            await CopyContainerLogsAsync(container);
-            throw;
+            var logLines = await ReadAndCopyContainerLogsAsync(container);
+            var inspected = await TryInspectContainerAsync(container);
+            throw DiagnoseHealthFailure(f, inspected, logLines, Image);
         }
 
         Deployment.CompleteStep(DeploymentStep.HealthCheck, Clock.UtcNow);
@@ -83,24 +84,116 @@ public sealed class DeploymentRun(
     public async Task CopyContainerLogsAsync(string container, string? service = null)
     {
         if (Plan.WriteLog is null) return;
+        await ReadAndCopyContainerLogsAsync(container, service);
+    }
+
+    private async Task<IReadOnlyList<string>> ReadAndCopyContainerLogsAsync(string container, string? service = null)
+    {
         var whose = service is null ? "the container" : $"service {service}";
+        var write = Plan.WriteLog;
+        var captured = new Queue<string>(FailureLogLines);
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
             var any = false;
             await foreach (var entry in transport.StreamLogsAsync(Plan.ServerId, new LogStreamRequest(container, Follow: false, Since: null, Tail: FailureLogLines), cts.Token))
             {
-                if (!any) await NarrateAsync($"The last {FailureLogLines} lines of the output of {whose}:");
+                if (!any && write is not null) await NarrateAsync($"The last {FailureLogLines} lines of the output of {whose}:");
                 any = true;
-                if (entry.Text.Length > 0) await Plan.WriteLog(entry.Stream, entry.Text.TrimEnd('\n'), cts.Token);
+                if (entry.Text.Length == 0) continue;
+                var line = entry.Text.TrimEnd('\n');
+                if (captured.Count >= FailureLogLines) captured.Dequeue();
+                captured.Enqueue(line);
+                if (write is not null) await write(entry.Stream, line, cts.Token);
             }
 
-            if (!any) await NarrateAsync(service is null ? "The container wrote no output." : $"Service {service} wrote no output.");
+            if (!any && write is not null) await NarrateAsync(service is null ? "The container wrote no output." : $"Service {service} wrote no output.");
         }
         catch (Exception e) when (e is ServerTransportException or OperationCanceledException or InvalidOperationException or NotSupportedException)
         {
-            await NarrateAsync($"The output of {whose} could not be read.");
+            if (write is not null) await NarrateAsync($"The output of {whose} could not be read.");
         }
+
+        return [.. captured];
+    }
+
+    private async Task<DockerContainer?> TryInspectContainerAsync(string container)
+    {
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            var options = new CommandOptions
+            {
+                IdempotencyKey = $"{Plan.JobId?.ToString() ?? Deployment.Id.ToString()}:health.inspect:0",
+                JobId = Plan.JobId,
+                OrganizationId = Plan.OrganizationId,
+            };
+            var outcome = await transport.ExecuteAsync<ContainerInspectCommand, DockerContainer>(
+                Plan.ServerId, new ContainerInspectCommand(container), options, cts.Token);
+            return outcome.Succeeded ? outcome.Result : null;
+        }
+        catch (Exception e) when (e is ServerTransportException or OperationCanceledException or InvalidOperationException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Replaces a generic health-check timeout with a clearer diagnosis from the container's state and logs, without including raw log lines.
+    /// </summary>
+    internal static DeploymentFailure DiagnoseHealthFailure(
+        DeploymentFailure failure, DockerContainer? container, IReadOnlyList<string> logLines, string? image = null)
+    {
+        var restarts = container is { RestartCount: > 0 }
+            ? $"restarted {container.RestartCount} {(container.RestartCount == 1 ? "time" : "times")}"
+            : null;
+        var restartSuffix = restarts is null ? "" : $", {restarts}";
+        var restartDetail = restarts is null ? "" : $" ({restarts})";
+        var includeExit = container is { ExitCode: not 0 } or { State: ContainerRunState.Exited or ContainerRunState.Dead };
+        var exitDetail = container is null
+            ? ""
+            : (includeExit, restarts) switch
+            {
+                (true, not null) => $" (exit code {container.ExitCode}, {restarts})",
+                (true, null) => $" (exit code {container.ExitCode})",
+                (false, not null) => $" ({restarts})",
+                (false, null) => "",
+            };
+
+        string? message = null;
+        if (logLines.Any(line => line.Contains("requires a CPU with AVX support", StringComparison.OrdinalIgnoreCase)))
+        {
+            message = IsMongoImage(image)
+                ? $"Container crashed because this server's CPU lacks AVX support, which MongoDB 5.0+ requires{exitDetail}. Use MongoDB 4.4 only as a temporary fallback (end of life upstream), enable AVX on the VM, or move this service to a server with AVX. ({failure.Message})"
+                : $"Container crashed because this server's CPU lacks AVX support, which this image requires{exitDetail}. Enable AVX on the VM, use an image build that does not require AVX, or move this service to a server with AVX. ({failure.Message})";
+        }
+        else if (container?.OomKilled == true)
+        {
+            message = $"Container was killed because it ran out of memory (OOM){exitDetail}. ({failure.Message})";
+        }
+        else if (container?.ExitCode == 132)
+        {
+            message = $"Container exited with signal SIGILL (exit code 132: illegal instruction; the image may require CPU instructions this server lacks){restartDetail}. ({failure.Message})";
+        }
+        else if (container is { State: ContainerRunState.Exited or ContainerRunState.Dead or ContainerRunState.Restarting })
+        {
+            message = $"Container is {container.State.ToString().ToLowerInvariant()} (exit code {container.ExitCode}{restartSuffix}). ({failure.Message})";
+        }
+
+        return message is null ? failure : new DeploymentFailure(failure.Step, failure.Code, message, failure);
+    }
+
+    private static bool IsMongoImage(string? image)
+    {
+        if (string.IsNullOrWhiteSpace(image)) return false;
+        var value = image.Trim();
+        var digestIndex = value.IndexOf('@');
+        if (digestIndex >= 0) value = value[..digestIndex];
+        var slashIndex = value.LastIndexOf('/');
+        var lastSegment = slashIndex >= 0 ? value[(slashIndex + 1)..] : value;
+        var tagIndex = lastSegment.IndexOf(':');
+        var name = tagIndex >= 0 ? lastSegment[..tagIndex] : lastSegment;
+        return string.Equals(name, "mongo", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Control-plane narration in the deployment's log; never fails the deployment.</summary>

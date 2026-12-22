@@ -189,6 +189,10 @@ public sealed class CatalogueTests
         }
 
         Assert.All(ServiceTemplates.All.Where(t => t.Key != "prometheus"), t => Assert.Contains(t.Env, e => e.Generate == ServiceTemplates.Password));
+
+        var mongodb = ServiceTemplates.Find("mongodb")!;
+        Assert.Equal("8.0", mongodb.DefaultVersion);
+        Assert.Contains(mongodb.Versions, v => v.Version == "4.4" && !v.IsDefault);
     }
 
     [Fact]

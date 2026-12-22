@@ -1,9 +1,10 @@
 import * as React from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { fakeResources } from "@/test/resources-fixtures";
-import type { ComposeInspect, Domain } from "@/lib/resources/types";
+import type { ComposeInspect, Domain, Page } from "@/lib/resources/types";
+import type { Polled } from "@/lib/servers/use-polled";
 import { DomainsTab } from "./domains-tab";
 
 const NO_ACME = "No ACME email configured: HTTPS routes use Traefik's default certificate (browsers warn). Set it with the installer's --acme-email option or Aethera:Proxy:AcmeEmail.";
@@ -27,17 +28,36 @@ const inspection: ComposeInspect = {
   violations: [],
 };
 
-function setup(over: { domains?: Domain[]; compose?: boolean; inspect?: ReturnType<typeof vi.fn>; providers?: Array<{ id: string; name: string }> } = {}) {
+function setup(over: {
+  domains?: Domain[];
+  sharedDomains?: Polled<Page<Domain>>;
+  compose?: boolean;
+  inspect?: ReturnType<typeof vi.fn>;
+  providers?: Array<{ id: string; name: string }>;
+  onChanged?: () => void;
+} = {}) {
+  const list = vi.fn().mockResolvedValue({ items: over.domains ?? [], nextCursor: null });
   const create = vi.fn().mockResolvedValue(makeDomain());
   const update = vi.fn().mockResolvedValue(makeDomain());
+  const verifyDns = vi.fn().mockResolvedValue(makeDomain());
+  const remove = vi.fn().mockResolvedValue(undefined);
   const composeInspect = over.inspect ?? vi.fn().mockResolvedValue(inspection);
   const dnsProviders = vi.fn().mockResolvedValue(over.providers ?? [{ id: "prov-1", name: "Cloudflare" }]);
   const api = fakeResources({
-    domains: { list: vi.fn().mockResolvedValue({ items: over.domains ?? [], nextCursor: null }), create, update, dnsProviders, verifyDns: vi.fn(), remove: vi.fn() },
+    domains: { list, create, update, dnsProviders, verifyDns, remove },
     applications: { composeInspect },
   });
-  render(<DomainsTab kind="applications" id="app-1" compose={over.compose} api={api} />);
-  return { create, update, composeInspect, dnsProviders };
+  render(
+    <DomainsTab
+      kind="applications"
+      id="app-1"
+      compose={over.compose}
+      api={api}
+      domains={over.sharedDomains}
+      onChanged={over.onChanged}
+    />,
+  );
+  return { list, create, update, verifyDns, remove, composeInspect, dnsProviders };
 }
 
 const openAdd = async () => {
@@ -46,6 +66,7 @@ const openAdd = async () => {
 };
 
 describe("DomainsTab", () => {
+  afterEach(() => vi.restoreAllMocks());
   it("shows the options of each domain and the ACME warning once", async () => {
     setup({
       compose: true,
@@ -205,5 +226,61 @@ describe("DomainsTab", () => {
     await userEvent.click(within(again).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(m.update).toHaveBeenCalledTimes(2));
     expect(m.update.mock.calls[1][1]).toMatchObject({ basicAuth: [] });
+  });
+
+  it("invokes onChanged after add, edit, verifyDns, make primary, and remove", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const onChanged = vi.fn();
+    const m = setup({
+      domains: [makeDomain({ id: "d1", hostname: "app.example.com", isPrimary: false })],
+      onChanged,
+    });
+
+    await screen.findByText("app.example.com");
+
+    const addDialog = await openAdd();
+    await userEvent.type(within(addDialog).getByLabelText("Hostname"), "new.example.com");
+    await userEvent.click(within(addDialog).getByRole("button", { name: "Add domain" }));
+    await waitFor(() => expect(m.create).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+
+    await userEvent.click(screen.getByRole("button", { name: "Edit app.example.com" }));
+    const editDialog = await screen.findByRole("dialog", { name: "Edit domain" });
+    await userEvent.click(within(editDialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(m.update).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(2));
+
+    await userEvent.click(screen.getByRole("button", { name: "Verify DNS" }));
+    await waitFor(() => expect(m.verifyDns).toHaveBeenCalledWith("d1"));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(3));
+
+    await userEvent.click(screen.getByRole("button", { name: "Make primary" }));
+    await waitFor(() => expect(m.update).toHaveBeenCalledWith("d1", { isPrimary: true }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(4));
+
+    await userEvent.click(screen.getByRole("button", { name: "Remove app.example.com" }));
+    await waitFor(() => expect(m.remove).toHaveBeenCalledWith("d1"));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(5));
+  });
+
+  it("reuses a shared domains poll without calling api.domains.list", async () => {
+    const refresh = vi.fn().mockResolvedValue(undefined);
+    const sharedDomains: Polled<Page<Domain>> = {
+      data: { items: [makeDomain({ id: "d-shared", hostname: "shared.example.com" })], nextCursor: null },
+      error: null,
+      loading: false,
+      refreshing: false,
+      updatedAt: 1,
+      refresh,
+    };
+    const m = setup({ sharedDomains });
+
+    expect(screen.getByText("shared.example.com")).toBeInTheDocument();
+    expect(m.list).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Verify DNS" }));
+    await waitFor(() => expect(m.verifyDns).toHaveBeenCalledWith("d-shared"));
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    expect(m.list).not.toHaveBeenCalled();
   });
 });

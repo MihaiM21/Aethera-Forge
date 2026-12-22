@@ -69,7 +69,7 @@ export function SidebarContent({
         </div>
       </div>
 
-      <nav aria-label="Sections" className="min-h-0 flex-1 overflow-y-auto p-2">
+      <nav aria-label="Sections" className="relative min-h-0 flex-1 overflow-y-auto p-2">
         <ul className="flex flex-col gap-0.5">
           {items.map((item) => {
             const active = isActive(pathname, item.href);

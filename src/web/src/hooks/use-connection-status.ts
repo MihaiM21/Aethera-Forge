@@ -17,6 +17,8 @@ export type ConnectionStatus = {
   servers: number | null;
   /** Jobs currently running. `null` until the data exists. */
   jobsRunning: number | null;
+  /** Running control plane version. `null` until the data exists. */
+  version: string | null;
 };
 
 const COUNT_POLL_MS = 10_000;
@@ -37,12 +39,16 @@ export function useConnectionStatus(): ConnectionStatus {
     intervalMs: COUNT_POLL_MS,
     enabled: signedIn,
   });
+  const version = usePolled(async (signal) => (await resourcesApi.system.version({ signal })).current, "bar-version", {
+    intervalMs: null,
+    enabled: signedIn,
+  });
   switch (status) {
     case "authenticated":
-      return { state: "connected", servers: servers.data ?? null, jobsRunning: jobs.data ?? null };
+      return { state: "connected", servers: servers.data ?? null, jobsRunning: jobs.data ?? null, version: version.data ?? null };
     case "unavailable":
-      return { state: "unavailable", servers: null, jobsRunning: null };
+      return { state: "unavailable", servers: null, jobsRunning: null, version: null };
     default:
-      return { state: "connecting", servers: null, jobsRunning: null };
+      return { state: "connecting", servers: null, jobsRunning: null, version: null };
   }
 }

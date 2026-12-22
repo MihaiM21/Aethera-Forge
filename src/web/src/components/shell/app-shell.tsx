@@ -140,7 +140,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <div className="flex min-h-0 flex-1">
         <Rail className="hidden md:flex" />
 
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <TopBar
             onOpenPalette={() => setPaletteOpen(true)}
             onToggleSidebar={toggleSidebar}
@@ -155,11 +155,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <SidebarContent />
               </aside>
             )}
-            <DotGrid className="flex min-w-0 flex-1 flex-col">
+            <DotGrid className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
               <main
                 id="main"
                 tabIndex={-1}
-                className="min-h-0 flex-1 overflow-y-auto px-4 py-6 outline-none sm:px-[var(--ae-content-padding)]"
+                className="relative min-h-0 flex-1 overflow-y-auto px-4 py-6 outline-none sm:px-[var(--ae-content-padding)]"
               >
                 <div className="mx-auto w-full max-w-[var(--ae-content-max)]">{children}</div>
               </main>

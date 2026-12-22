@@ -14,11 +14,11 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { dnsStatusExplanation, dnsStatusTone } from "@/lib/dns/status";
 import { resourcesApi, type ResourcesApi } from "@/lib/resources/api";
-import type { ComposeInspect, DnsProviderOption, Domain } from "@/lib/resources/types";
+import type { ComposeInspect, DnsProviderOption, Domain, Page } from "@/lib/resources/types";
 import { HOSTNAME } from "@/lib/resources/wizard";
 import { errorMessage } from "@/lib/servers/errors";
 import { formatAgo } from "@/lib/servers/format";
-import { usePolled } from "@/lib/servers/use-polled";
+import { usePolled, type Polled } from "@/lib/servers/use-polled";
 import type { WorkloadKind } from "./env-tab";
 
 export function DnsBadge({ domain }: { domain: Pick<Domain, "dns"> }) {
@@ -301,8 +301,23 @@ export function DomainDialog({
 export const AddDomainDialog = DomainDialog;
 
 /** Domains of one application or service, with DNS verification, certificate state and the routing options. */
-export function DomainsTab({ kind, id, compose = false, api = resourcesApi }: { kind: WorkloadKind; id: string; compose?: boolean; api?: ResourcesApi }) {
-  const list = usePolled((signal) => api.domains.list({ workloadId: id, limit: 100 }, { signal }), `domains:${id}`, { intervalMs: 15_000 });
+export function DomainsTab({
+  kind,
+  id,
+  compose = false,
+  api = resourcesApi,
+  domains: domainsProp,
+  onChanged,
+}: {
+  kind: WorkloadKind;
+  id: string;
+  compose?: boolean;
+  api?: ResourcesApi;
+  domains?: Polled<Page<Domain>>;
+  onChanged?: () => void;
+}) {
+  const internalList = usePolled((signal) => api.domains.list({ workloadId: id, limit: 100 }, { signal }), `domains:${id}`, { intervalMs: 15_000, enabled: !domainsProp });
+  const list = domainsProp ?? internalList;
   const [dialog, setDialog] = React.useState<{ domain?: Domain } | null>(null);
   const act = useAction();
   const askRedeploy = useRedeployPrompt();
@@ -374,11 +389,29 @@ export function DomainsTab({ kind, id, compose = false, api = resourcesApi }: { 
               <Button size="sm" variant="outline" onClick={() => setDialog({ domain: d })} aria-label={`Edit ${d.hostname}`}>
                 <PencilIcon aria-hidden="true" /> Edit
               </Button>
-              <Button size="sm" variant="outline" onClick={async () => { if (await act.runOk(() => api.domains.verifyDns(d.id), "DNS checked")) await list.refresh(); }}>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={async () => {
+                  if (await act.runOk(() => api.domains.verifyDns(d.id), "DNS checked")) {
+                    await list.refresh();
+                    onChanged?.();
+                  }
+                }}
+              >
                 <RefreshCwIcon aria-hidden="true" /> Verify DNS
               </Button>
               {!d.isPrimary && (
-                <Button size="sm" variant="outline" onClick={async () => { if (await act.runOk(() => api.domains.update(d.id, { isPrimary: true }), "Primary domain changed")) await list.refresh(); }}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={async () => {
+                    if (await act.runOk(() => api.domains.update(d.id, { isPrimary: true }), "Primary domain changed")) {
+                      await list.refresh();
+                      onChanged?.();
+                    }
+                  }}
+                >
                   Make primary
                 </Button>
               )}
@@ -390,6 +423,7 @@ export function DomainsTab({ kind, id, compose = false, api = resourcesApi }: { 
                   if (!window.confirm(`Remove ${d.hostname}?`)) return;
                   if (await act.runOk(() => api.domains.remove(d.id), "Domain removed")) {
                     await list.refresh();
+                    onChanged?.();
                     askRedeploy("Domain removed");
                   }
                 }}
@@ -410,6 +444,7 @@ export function DomainsTab({ kind, id, compose = false, api = resourcesApi }: { 
           onClose={() => setDialog(null)}
           onSaved={() => {
             void list.refresh();
+            onChanged?.();
             askRedeploy(dialog.domain ? "Domain updated" : "Domain added");
           }}
         />

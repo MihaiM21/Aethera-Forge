@@ -8,7 +8,6 @@ import {
   type ConnectionStatus,
 } from "@/hooks/use-connection-status";
 import { cn } from "@/lib/utils";
-import pkg from "../../../package.json";
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -21,6 +20,7 @@ export function StatusBarView({
   className?: string;
 }) {
   const { state, servers, jobsRunning } = status;
+  const cleanVersion = status.version?.trim().replace(/^v/i, "") || null;
   const tone: Tone =
     state === "connected" ? "success" : state === "unavailable" ? "danger" : state === "reconnecting" ? "warning" : "idle";
 
@@ -71,12 +71,16 @@ export function StatusBarView({
         />
         <span className="flex items-center gap-1.5 truncate">{text}</span>
       </div>
-      <span className="hidden shrink-0 items-center gap-1.5 sm:inline-flex">
-        v{pkg.version}
-        <Badge tone="warning" title="Aethera 0.x is beta: the API and the configuration may change. Back up before updating.">
-          beta
-        </Badge>
-      </span>
+      {cleanVersion && (
+        <span className="hidden shrink-0 items-center gap-1.5 sm:inline-flex">
+          v{cleanVersion}
+          {/^0\./.test(cleanVersion) && (
+            <Badge tone="warning" title="Aethera 0.x is beta: the API and the configuration may change. Back up before updating.">
+              beta
+            </Badge>
+          )}
+        </span>
+      )}
     </footer>
   );
 }

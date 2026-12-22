@@ -534,9 +534,9 @@ function Gallery() {
 
       <Section index="09" title="Status bar">
         <div className="grid border border-border">
-          <StatusBarView status={{ state: "connected", servers: 3, jobsRunning: 1 }} />
-          <StatusBarView status={{ state: "reconnecting", servers: null, jobsRunning: null }} className="border-t" />
-          <StatusBarView status={{ state: "unavailable", servers: null, jobsRunning: null }} className="border-t" />
+          <StatusBarView status={{ state: "connected", servers: 3, jobsRunning: 1, version: "0.2.5" }} />
+          <StatusBarView status={{ state: "reconnecting", servers: null, jobsRunning: null, version: null }} className="border-t" />
+          <StatusBarView status={{ state: "unavailable", servers: null, jobsRunning: null, version: null }} className="border-t" />
         </div>
       </Section>
 

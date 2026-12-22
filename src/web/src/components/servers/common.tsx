@@ -80,12 +80,12 @@ export async function copyText(text: string): Promise<boolean> {
     /* fall through to the legacy path */
   }
   // navigator.clipboard needs a secure context, and a self-hosted panel is often served over plain http. The legacy
-  // path must put its textarea inside the open modal (if any): a Radix dialog traps focus, so a textarea appended to
-  // <body> loses focus at once and execCommand("copy") copies nothing.
+  // path must put its textarea inside the open modal or menu (if any): Radix dialogs and menus trap focus, so a
+  // textarea appended to <body> loses focus at once and execCommand("copy") copies nothing.
   let ta: HTMLTextAreaElement | undefined;
   try {
     const active = document.activeElement;
-    const host = (active instanceof HTMLElement ? active.closest<HTMLElement>('[role="dialog"], [role="alertdialog"]') : null) ?? document.body;
+    const host = (active instanceof HTMLElement ? active.closest<HTMLElement>('[role="dialog"], [role="alertdialog"], [role="menu"]') : null) ?? document.body;
     ta = document.createElement("textarea");
     ta.value = text;
     ta.setAttribute("readonly", "");

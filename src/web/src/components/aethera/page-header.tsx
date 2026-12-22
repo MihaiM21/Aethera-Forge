@@ -7,12 +7,14 @@ export function PageHeader({
   eyebrow,
   title,
   description,
+  below,
   actions,
   className,
 }: {
   eyebrow?: string;
   title: React.ReactNode;
   description?: React.ReactNode;
+  below?: React.ReactNode;
   actions?: React.ReactNode;
   className?: string;
 }) {
@@ -29,6 +31,7 @@ export function PageHeader({
         {description && (
           <p className="max-w-2xl text-sm text-muted-foreground">{description}</p>
         )}
+        {below && <div className="flex flex-wrap items-center gap-2 pt-0.5 empty:hidden">{below}</div>}
       </div>
       {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
     </header>

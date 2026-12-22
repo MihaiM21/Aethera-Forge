@@ -22,11 +22,12 @@ import { isApiError } from "@/lib/api/errors";
 import { resourcesApi, type ResourcesApi } from "@/lib/resources/api";
 import { repoLabel, TRIGGER_LABEL } from "@/lib/resources/status";
 import { runtimeToChunks } from "@/lib/resources/use-logs";
-import type { Application } from "@/lib/resources/types";
+import type { Application, Domain, Page } from "@/lib/resources/types";
 import { serversApi, type ServersApi } from "@/lib/servers/api";
 import { formatAgo, toNum } from "@/lib/servers/format";
-import { usePolled } from "@/lib/servers/use-polled";
+import { usePolled, type Polled } from "@/lib/servers/use-polled";
 import { useResourceId } from "@/lib/use-resource-id";
+import { AppLinks, buildAppLinks, hasPublicHttpPublishedPort, resolveServerHost } from "./app-links";
 import { BuildTab, HealthTab, NetworkingTab, ResourcesTab, SettingsTab } from "./config-tabs";
 import { DomainsTab, CertBadge, DnsBadge } from "./domains-tab";
 import { RedeployPromptProvider } from "@/components/resources/redeploy-prompt";
@@ -69,9 +70,18 @@ function sourceLabel(app: Application): string {
   return "-";
 }
 
-function OverviewTab({ app, api, onChanged }: { app: Application; api: ResourcesApi; onChanged: () => void }) {
+function OverviewTab({
+  app,
+  api,
+  domains,
+  onChanged,
+}: {
+  app: Application;
+  api: ResourcesApi;
+  domains: Polled<Page<Domain>>;
+  onChanged: () => void;
+}) {
   const latest = usePolled((signal) => api.applications.deployments(app.id, { limit: 5 }, { signal }), `latest:${app.id}`, { intervalMs: 5000 });
-  const domains = usePolled((signal) => api.domains.list({ workloadId: app.id, limit: 20 }, { signal }), `ov-domains:${app.id}`, { intervalMs: 20_000 });
   const items = latest.data?.items ?? [];
   const current = items.find((d) => d.id === app.state.currentDeploymentId) ?? items[0];
   const [now] = React.useState(() => new Date());
@@ -273,7 +283,16 @@ export function ApplicationDetailView({ api = resourcesApi, servers = serversApi
   }
 
   const app = usePolled((signal) => api.applications.get(id!, { signal }), String(id), { intervalMs: 5000, enabled: id !== null });
+  const domains = usePolled((signal) => api.domains.list({ workloadId: id!, limit: 100 }, { signal }), `app-domains:${id}`, { intervalMs: 20_000, enabled: id !== null });
   const a = app.data;
+  const ports = a?.runtime.ports;
+  const hasPortLinks = ports ? hasPublicHttpPublishedPort(ports) : false;
+  const server = usePolled((signal) => servers.get(a!.serverId, { signal }), `app-server:${a?.serverId ?? ""}`, { intervalMs: null, enabled: Boolean(a && hasPortLinks) });
+  const serverHost = resolveServerHost(server.data);
+  const portLinks = React.useMemo(
+    () => (ports ? buildAppLinks([], ports, serverHost) : []),
+    [ports, serverHost],
+  );
   React.useEffect(() => {
     if (a) document.title = `${a.name} · Applications · Aethera`;
   }, [a]);
@@ -328,6 +347,17 @@ export function ApplicationDetailView({ api = resourcesApi, servers = serversApi
               {sourceLabel(a)} · {a.slug}
             </span>
           }
+          below={
+            <AppLinks
+              domains={domains.data?.items}
+              domainsLoading={domains.loading}
+              domainsError={domains.error}
+              portLinks={portLinks}
+              portsLoading={hasPortLinks && server.loading}
+              portsError={hasPortLinks ? server.error : null}
+              onManageDomains={() => onTab("domains")}
+            />
+          }
           actions={
             <>
               <Button variant="outline" onClick={() => run(() => api.applications.lifecycle(a.id, "restart"), "Restart queued")} disabled={act.pending || deploying}>
@@ -372,14 +402,32 @@ export function ApplicationDetailView({ api = resourcesApi, servers = serversApi
             ))}
           </TabsList>
           <TabsContent value="overview">
-            <OverviewTab app={a} api={api} onChanged={() => void app.refresh()} />
+            <OverviewTab
+              app={a}
+              api={api}
+              domains={domains}
+              onChanged={() => {
+                void app.refresh();
+                void domains.refresh();
+              }}
+            />
           </TabsContent>
           <TabsContent value="deployments">
             <DeploymentsTab app={a} api={api} onRollback={() => setRollback(true)} />
           </TabsContent>
           <TabsContent value="logs">{tab === "logs" && <LogsTab app={a} api={api} />}</TabsContent>
           <TabsContent value="environment">{tab === "environment" && <EnvTab kind="applications" id={a.id} slug={a.slug} api={api} />}</TabsContent>
-          <TabsContent value="domains">{tab === "domains" && <DomainsTab kind="applications" id={a.id} compose={a.sourceKind === "compose"} api={api} />}</TabsContent>
+          <TabsContent value="domains">
+            {tab === "domains" && (
+              <DomainsTab
+                kind="applications"
+                id={a.id}
+                compose={a.sourceKind === "compose"}
+                api={api}
+                domains={domains}
+              />
+            )}
+          </TabsContent>
           <TabsContent value="storage">{tab === "storage" && <StorageTab kind="applications" id={a.id} api={api} />}</TabsContent>
           <TabsContent value="networking">{tab === "networking" && <NetworkingTab app={a} api={api} onSaved={() => void app.refresh()} />}</TabsContent>
           <TabsContent value="resources">{tab === "resources" && <ResourcesTab app={a} api={api} onSaved={() => void app.refresh()} />}</TabsContent>

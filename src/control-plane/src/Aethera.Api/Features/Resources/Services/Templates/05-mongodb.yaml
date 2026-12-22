@@ -1,9 +1,9 @@
 key: mongodb
 name: MongoDB
-description: Document database.
+description: Document database. Versions 5.0+ require a CPU with AVX; 4.4 works without AVX (end of life upstream).
 category: database
 image: mongo
-versions: ["8.0", "7.0", "6.0"]
+versions: ["8.0", "7.0", "6.0", "4.4"]
 ports:
   - port: 27017
 volumes:
