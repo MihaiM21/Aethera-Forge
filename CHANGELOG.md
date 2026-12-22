@@ -19,7 +19,7 @@ Update with *Update to 0.2.6* in Settings or `aethera update`. No database migra
 - **Copy from the `Links` dropdown** now works over plain HTTP panels (`[role="menu"]` added to the fallback textarea container lookup).
 
 ### Changed
-- Routine dependency updates across NuGet (including `YamlDotNet` 18.1.1, `AWSSDK.S3`, `Scalar.AspNetCore`, `MailKit`, `Google.Protobuf`), npm, and Go (`google.golang.org/grpc`).
+- Routine dependency updates across NuGet (including `YamlDotNet` 18.1.2, `AWSSDK.S3`, `Scalar.AspNetCore`, `MailKit`, `Google.Protobuf`), npm, and Go (`google.golang.org/grpc`).
 
 ## [0.2.5] - 2026-12-18
 

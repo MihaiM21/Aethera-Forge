@@ -28,7 +28,7 @@
     <PackageVersion Include="Microsoft.Extensions.ApiDescription.Server" Version="10.0.16" />
     <PackageVersion Include="Scalar.AspNetCore" Version="3.6.0" />
     <!-- Trust model (ADR 0006): inline compose content is read into a plain YAML node tree, never deserialized into types -->
-    <PackageVersion Include="YamlDotNet" Version="18.1.1" />
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
     <PackageVersion Include="Cronos" Version="0.13.0" />
     <PackageVersion Include="MailKit" Version="5.1.1" />
     <PackageVersion Include="AWSSDK.S3" Version="4.1.100.1" />
