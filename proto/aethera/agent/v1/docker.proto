@@ -436,6 +436,10 @@ message ComposeUp {
   // Wait for services to be running/healthy (`--wait`).
   bool wait = 7;
   google.protobuf.Duration wait_timeout = 8;
+  // When true and services is empty, compare each service's resolved definition
+  // against the last applied snapshot and only rebuild/recreate changed services
+  // (using `--no-deps` when their dependencies are unchanged and running).
+  bool selective = 9;
 }
 
 message ComposeDown {

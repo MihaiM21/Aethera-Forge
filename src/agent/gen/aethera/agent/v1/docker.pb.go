@@ -3191,8 +3191,12 @@ type ComposeUp struct {
 	ForceRecreate bool              `protobuf:"varint,5,opt,name=force_recreate,json=forceRecreate,proto3" json:"force_recreate,omitempty"`
 	RemoveOrphans bool              `protobuf:"varint,6,opt,name=remove_orphans,json=removeOrphans,proto3" json:"remove_orphans,omitempty"`
 	// Wait for services to be running/healthy (`--wait`).
-	Wait          bool                 `protobuf:"varint,7,opt,name=wait,proto3" json:"wait,omitempty"`
-	WaitTimeout   *durationpb.Duration `protobuf:"bytes,8,opt,name=wait_timeout,json=waitTimeout,proto3" json:"wait_timeout,omitempty"`
+	Wait        bool                 `protobuf:"varint,7,opt,name=wait,proto3" json:"wait,omitempty"`
+	WaitTimeout *durationpb.Duration `protobuf:"bytes,8,opt,name=wait_timeout,json=waitTimeout,proto3" json:"wait_timeout,omitempty"`
+	// When true and services is empty, compare each service's resolved definition
+	// against the last applied snapshot and only rebuild/recreate changed services
+	// (using `--no-deps` when their dependencies are unchanged and running).
+	Selective     bool `protobuf:"varint,9,opt,name=selective,proto3" json:"selective,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3281,6 +3285,13 @@ func (x *ComposeUp) GetWaitTimeout() *durationpb.Duration {
 		return x.WaitTimeout
 	}
 	return nil
+}
+
+func (x *ComposeUp) GetSelective() bool {
+	if x != nil {
+		return x.Selective
+	}
+	return false
 }
 
 type ComposeDown struct {
@@ -4279,7 +4290,7 @@ const file_aethera_agent_v1_docker_proto_rawDesc = "" +
 	"\x03git\x18\a \x01(\v2\x1b.aethera.agent.v1.GitSourceR\x03git\x12!\n" +
 	"\fcompose_path\x18\b \x01(\tR\vcomposePath\x127\n" +
 	"\n" +
-	"build_args\x18\t \x03(\v2\x18.aethera.agent.v1.EnvVarR\tbuildArgs\"\xdf\x02\n" +
+	"build_args\x18\t \x03(\v2\x18.aethera.agent.v1.EnvVarR\tbuildArgs\"\xfd\x02\n" +
 	"\tComposeUp\x12:\n" +
 	"\aproject\x18\x01 \x01(\v2 .aethera.agent.v1.ComposeProjectR\aproject\x12\x1a\n" +
 	"\bservices\x18\x02 \x03(\tR\bservices\x12D\n" +
@@ -4289,7 +4300,8 @@ const file_aethera_agent_v1_docker_proto_rawDesc = "" +
 	"\x0eforce_recreate\x18\x05 \x01(\bR\rforceRecreate\x12%\n" +
 	"\x0eremove_orphans\x18\x06 \x01(\bR\rremoveOrphans\x12\x12\n" +
 	"\x04wait\x18\a \x01(\bR\x04wait\x12<\n" +
-	"\fwait_timeout\x18\b \x01(\v2\x19.google.protobuf.DurationR\vwaitTimeout\"\xcc\x01\n" +
+	"\fwait_timeout\x18\b \x01(\v2\x19.google.protobuf.DurationR\vwaitTimeout\x12\x1c\n" +
+	"\tselective\x18\t \x01(\bR\tselective\"\xcc\x01\n" +
 	"\vComposeDown\x12:\n" +
 	"\aproject\x18\x01 \x01(\v2 .aethera.agent.v1.ComposeProjectR\aproject\x12%\n" +
 	"\x0eremove_volumes\x18\x02 \x01(\bR\rremoveVolumes\x12%\n" +
