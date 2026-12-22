@@ -27,6 +27,7 @@ public sealed class ResilienceApiFixture : IDisposable
     {
         ControlDirectory = Path.Combine(Path.GetTempPath(), "aethera-resilience-api-" + Guid.NewGuid().ToString("N"));
         Store = new FakeObjectStore();
+        PgRestore = new FakePgRestoreLister();
         Notifier = new RecordingNotifier();
         Base = new AetheraApiFactory();
         Factory = Jobs.JobsApiFixture.Configure(Base, builder =>
@@ -41,6 +42,8 @@ public sealed class ResilienceApiFixture : IDisposable
         {
             services.RemoveAll<IBackupObjectStore>();
             services.AddSingleton<IBackupObjectStore>(Store);
+            services.RemoveAll<IPgRestoreLister>();
+            services.AddSingleton<IPgRestoreLister>(PgRestore);
             services.RemoveAll<INotifier>();
             services.AddSingleton<INotifier>(Notifier);
             services.RemoveAll<ReleaseChecker>();
@@ -56,6 +59,7 @@ public sealed class ResilienceApiFixture : IDisposable
     public AetheraApiFactory Base { get; }
     public WebApplicationFactory<Program> Factory { get; }
     public FakeObjectStore Store { get; }
+    public FakePgRestoreLister PgRestore { get; }
     public RecordingNotifier Notifier { get; }
     public string ControlDirectory { get; }
 
@@ -65,6 +69,26 @@ public sealed class ResilienceApiFixture : IDisposable
     {
         Base.Dispose();
         if (Directory.Exists(ControlDirectory)) Directory.Delete(ControlDirectory, recursive: true);
+    }
+
+    public sealed class FakePgRestoreLister : IPgRestoreLister
+    {
+        private readonly object _gate = new();
+        private byte[]? _lastBytes;
+
+        public byte[]? LastBytes
+        {
+            get { lock (_gate) return _lastBytes; }
+        }
+
+        public bool IsAvailable() => true;
+
+        public async Task<PgRestoreListResult> ListAsync(string dumpPath, CancellationToken cancellationToken)
+        {
+            var bytes = await File.ReadAllBytesAsync(dumpPath, cancellationToken);
+            lock (_gate) _lastBytes = bytes;
+            return new PgRestoreListResult(Checked: true, Entries: 3, Error: null);
+        }
     }
 
     private sealed class ChannelGitHubStub : HttpMessageHandler
@@ -269,6 +293,9 @@ public sealed class ResilienceApiTests(ResilienceApiFixture fixture)
             var outcome = await verifier.VerifyAsync(t.Identity.OrganizationId, null, null, default);
             Assert.Equal("succeeded", outcome.Status);
             Assert.Equal(raw.LongLength, outcome.RawSizeBytes);
+            Assert.True(outcome.PgRestoreChecked);
+            Assert.Equal(3, outcome.ArchiveEntries);
+            Assert.Equal(raw, fixture.PgRestore.LastBytes);
         }
     }
 
