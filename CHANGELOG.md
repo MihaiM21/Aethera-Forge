@@ -4,6 +4,23 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-12-22
+
+Update with *Update to 0.2.6* in Settings or `aethera update`. No database migration and no agent protocol change.
+
+### Added
+- **Application header links:** domains and public HTTP published ports appear directly beneath the application name with a copy button and a `Links` dropdown when there are multiple links. Wildcard domains are shown without creating a broken link, and managing domains stays in the Domains tab.
+- **MongoDB 4.4 option** in the service template for servers whose CPU lacks AVX support (`8.0` stays the default). Note that MongoDB 4.4 is end of life upstream and no longer receives security patches.
+
+### Fixed
+- **Status bar version** now reads the running version from `GET /api/v1/system/version` instead of `src/web/package.json` (`0.1.0`), and shows the `beta` badge only for `0.x` releases.
+- **Double scrollbar** in the app shell caused by `position: absolute` / `sr-only` elements escaping `<main>` (missing `relative`) and missing `min-h-0` on inner flex columns.
+- **Health check failure diagnostics:** when a container crashes or crash-loops, the failure message now reports the actual cause (missing AVX with a MongoDB-specific hint for `mongo` images, OOM kills, `SIGILL`/exit code `132`, or stopped/restarting container states) instead of only `probe host "..." cannot be resolved`.
+- **Copy from the `Links` dropdown** now works over plain HTTP panels (`[role="menu"]` added to the fallback textarea container lookup).
+
+### Changed
+- Routine dependency updates across NuGet (including `YamlDotNet` 18.1.1, `AWSSDK.S3`, `Scalar.AspNetCore`, `MailKit`, `Google.Protobuf`), npm, and Go (`google.golang.org/grpc`).
+
 ## [0.2.5] - 2026-12-18
 
 Update with *Update to 0.2.5* in Settings or `aethera update`. No database migration and no agent protocol change.
