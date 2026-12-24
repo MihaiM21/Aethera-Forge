@@ -28,23 +28,28 @@ import { formatAgo, toNum } from "@/lib/servers/format";
 import { usePolled, type Polled } from "@/lib/servers/use-polled";
 import { useResourceId } from "@/lib/use-resource-id";
 import { AppLinks, buildAppLinks, hasPublicHttpPublishedPort, resolveServerHost } from "./app-links";
+import { DeploySettingsForm } from "./deploy-settings";
 import { BuildTab, HealthTab, NetworkingTab, ResourcesTab, SettingsTab } from "./config-tabs";
 import { DomainsTab, CertBadge, DnsBadge } from "./domains-tab";
 import { RedeployPromptProvider } from "@/components/resources/redeploy-prompt";
 import { EnvTab } from "./env-tab";
 import { StorageTab } from "./storage-tab";
 import { navigateTo } from "@/lib/navigate";
+import { useAuth } from "@/lib/auth/auth-context";
+import { isAdminRole } from "@/components/ops/settings-view";
+import { TerminalTab } from "@/components/resources/terminal-tab";
 import { WorkloadBackupsTab } from "@/components/backups/workload-backups-tab";
 import { ScheduledTasksTab } from "@/components/tasks/scheduled-tasks-tab";
 import { PreviewsTab } from "@/components/previews/previews-tab";
 
-export const APP_TABS = ["overview", "deployments", "logs", "environment", "domains", "storage", "networking", "resources", "build", "health", "backups", "tasks", "previews", "settings"] as const;
+export const APP_TABS = ["overview", "deployments", "logs", "terminal", "environment", "domains", "storage", "networking", "resources", "build", "health", "backups", "tasks", "previews", "settings"] as const;
 export type AppTab = (typeof APP_TABS)[number];
 
 const TAB_LABEL: Record<AppTab, string> = {
   overview: "Overview",
   deployments: "Deployments",
   logs: "Logs",
+  terminal: "Terminal",
   environment: "Environment",
   domains: "Domains",
   storage: "Storage",
@@ -265,6 +270,8 @@ export function ApplicationDetailView({ api = resourcesApi, servers = serversApi
   const [tab, setTab] = React.useState<AppTab>("overview");
   const [rollback, setRollback] = React.useState(false);
   const act = useAction();
+  const { me } = useAuth();
+  const admin = isAdminRole(me?.role);
 
   React.useEffect(() => {
     const apply = () => setTab(tabFromHash(window.location.hash));
@@ -395,7 +402,7 @@ export function ApplicationDetailView({ api = resourcesApi, servers = serversApi
 
         <Tabs value={tab} onValueChange={onTab}>
           <TabsList className="overflow-x-auto" aria-label="Application sections">
-            {APP_TABS.map((t) => (
+            {APP_TABS.filter((t) => t !== "terminal" || admin).map((t) => (
               <TabsTrigger key={t} value={t}>
                 {TAB_LABEL[t]}
               </TabsTrigger>
@@ -416,6 +423,7 @@ export function ApplicationDetailView({ api = resourcesApi, servers = serversApi
             <DeploymentsTab app={a} api={api} onRollback={() => setRollback(true)} />
           </TabsContent>
           <TabsContent value="logs">{tab === "logs" && <LogsTab app={a} api={api} />}</TabsContent>
+          <TabsContent value="terminal">{tab === "terminal" && admin && <TerminalTab workloadId={a.id} />}</TabsContent>
           <TabsContent value="environment">{tab === "environment" && <EnvTab kind="applications" id={a.id} slug={a.slug} api={api} />}</TabsContent>
           <TabsContent value="domains">
             {tab === "domains" && (
@@ -431,7 +439,14 @@ export function ApplicationDetailView({ api = resourcesApi, servers = serversApi
           <TabsContent value="storage">{tab === "storage" && <StorageTab kind="applications" id={a.id} api={api} />}</TabsContent>
           <TabsContent value="networking">{tab === "networking" && <NetworkingTab app={a} api={api} onSaved={() => void app.refresh()} />}</TabsContent>
           <TabsContent value="resources">{tab === "resources" && <ResourcesTab app={a} api={api} onSaved={() => void app.refresh()} />}</TabsContent>
-          <TabsContent value="build">{tab === "build" && <BuildTab app={a} api={api} onSaved={() => void app.refresh()} />}</TabsContent>
+          <TabsContent value="build">
+            {tab === "build" && (
+              <div className="grid gap-8">
+                <BuildTab app={a} api={api} onSaved={() => void app.refresh()} />
+                <DeploySettingsForm app={a} api={api} onSaved={() => void app.refresh()} />
+              </div>
+            )}
+          </TabsContent>
           <TabsContent value="backups">{tab === "backups" && <WorkloadBackupsTab kind="applications" id={a.id} name={a.name} />}</TabsContent>
           <TabsContent value="tasks">{tab === "tasks" && <ScheduledTasksTab kind="applications" id={a.id} />}</TabsContent>
           <TabsContent value="previews">{tab === "previews" && <PreviewsTab applicationId={a.id} />}</TabsContent>

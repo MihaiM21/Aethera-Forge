@@ -21,6 +21,7 @@ import { toast } from "@/components/ui/sonner";
 import { isApiError } from "@/lib/api/errors";
 import { navigateTo } from "@/lib/navigate";
 import { resourcesApi, type ResourcesApi } from "@/lib/resources/api";
+import { SharedVariables } from "./shared-variables";
 import { slugify } from "@/lib/resources/status";
 import { usePolled } from "@/lib/servers/use-polled";
 import { useResourceId } from "@/lib/use-resource-id";
@@ -215,6 +216,16 @@ export function ProjectDetailView({ api = resourcesApi, id: idProp }: { api?: Re
           </ul>
         )}
       </section>
+
+      <SharedVariables
+        key={envFilter || p.id}
+        api={api}
+        scope={
+          envFilter
+            ? { kind: "environments", id: envFilter, name: envName(envFilter), slug: `${p.slug}_${p.environments.find((e) => e.id === envFilter)?.slug ?? "env"}` }
+            : { kind: "projects", id: p.id, name: "all environments", slug: p.slug }
+        }
+      />
 
       <section className="grid max-w-xl gap-3 border border-danger/50 p-4">
         <h2 className="text-base font-medium text-danger">Danger zone</h2>

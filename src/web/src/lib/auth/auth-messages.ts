@@ -15,6 +15,8 @@ export function describeAuthError(e: unknown): { message: string; traceId?: stri
       };
     case ProblemCodes.setupCompleted:
       return { message: "Setup has already been completed. Log in instead." };
+    case ProblemCodes.setupTokenInvalid:
+      return { message: "That setup token is not correct. The installer printed it; it is AETHERA_SETUP_TOKEN in the .env file." };
     case ProblemCodes.validationFailed:
       return { message: "Some fields are invalid.", traceId: e.traceId };
     case ProblemCodes.csrfInvalid:

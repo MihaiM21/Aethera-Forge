@@ -18,13 +18,15 @@ export type Me = {
   twoFactorEnrolmentRequired?: boolean;
 };
 
-export type SetupStatus = { setupRequired: boolean };
+/** `tokenRequired`: the installer set a setup token; only whoever has it can create the owner. */
+export type SetupStatus = { setupRequired: boolean; tokenRequired?: boolean };
 
 export type SetupRequest = {
   email: string;
   password: string;
   displayName: string;
   organizationName: string;
+  setupToken?: string;
 };
 
 export type LoginRequest = {

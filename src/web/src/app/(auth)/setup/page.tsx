@@ -15,7 +15,7 @@ import { describeAuthError } from "@/lib/auth/auth-messages";
 import { useAuth } from "@/lib/auth/auth-context";
 
 type Errors = Partial<
-  Record<"displayName" | "email" | "password" | "confirm" | "organizationName", string>
+  Record<"displayName" | "email" | "password" | "confirm" | "organizationName" | "setupToken", string>
 >;
 
 export default function SetupPage() {
@@ -24,6 +24,7 @@ export default function SetupPage() {
 
   const [introDone, setIntroDone] = React.useState(false);
   const [statusError, setStatusError] = React.useState<string | null>(null);
+  const [tokenRequired, setTokenRequired] = React.useState(false);
 
   // If an owner already exists, there is nothing to set up.
   React.useEffect(() => {
@@ -31,7 +32,9 @@ export default function SetupPage() {
     authApi
       .getSetupStatus()
       .then((s) => {
-        if (!cancelled && !s.setupRequired) router.replace("/login");
+        if (cancelled) return;
+        if (!s.setupRequired) router.replace("/login");
+        else setTokenRequired(Boolean(s.tokenRequired));
       })
       .catch((e) => {
         if (!cancelled) setStatusError(describeAuthError(e).message);
@@ -46,6 +49,7 @@ export default function SetupPage() {
   const [password, setPassword] = React.useState("");
   const [confirm, setConfirm] = React.useState("");
   const [organizationName, setOrganizationName] = React.useState("");
+  const [setupToken, setSetupToken] = React.useState("");
   const [errors, setErrors] = React.useState<Errors>({});
   const [formError, setFormError] = React.useState<{ message: string; traceId?: string } | null>(
     null,
@@ -59,6 +63,7 @@ export default function SetupPage() {
     if (!password) next.password = "Choose a password.";
     if (confirm !== password) next.confirm = "Passwords do not match.";
     if (!organizationName.trim()) next.organizationName = "Name your organization.";
+    if (tokenRequired && !setupToken.trim()) next.setupToken = "Enter the setup token.";
     return next;
   }
 
@@ -77,6 +82,7 @@ export default function SetupPage() {
         email: email.trim(),
         password,
         organizationName: organizationName.trim(),
+        ...(tokenRequired ? { setupToken: setupToken.trim() } : {}),
       });
       router.replace("/dashboard");
     } catch (err) {
@@ -141,6 +147,26 @@ export default function SetupPage() {
                     <p className="mt-1 font-mono text-2xs opacity-80">trace {formError.traceId}</p>
                   )}
                 </div>
+              )}
+
+              {tokenRequired && (
+                <Field
+                  label="Setup token"
+                  error={errors.setupToken}
+                  hint="Printed by the installer (AETHERA_SETUP_TOKEN in the installation's .env file)."
+                >
+                  {(c) => (
+                    <Input
+                      {...c}
+                      type="password"
+                      name="setupToken"
+                      autoComplete="off"
+                      className="font-mono"
+                      value={setupToken}
+                      onChange={(e) => setSetupToken(e.target.value)}
+                    />
+                  )}
+                </Field>
               )}
 
               <Field label="Your name" error={errors.displayName}>

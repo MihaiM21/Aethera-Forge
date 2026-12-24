@@ -33,6 +33,7 @@ export const ProblemCodes = {
   lockedOut: "auth.locked_out",
   csrfInvalid: "auth.csrf_invalid",
   setupCompleted: "auth.setup_completed",
+  setupTokenInvalid: "auth.setup_token_invalid",
   validationFailed: "validation.failed",
   confirmationRequired: "confirmation.required",
   /** The password was right; finish with POST /auth/login/two-factor (extensions `challenge`, `expiresIn`). */
