@@ -332,6 +332,11 @@ func TestReconnectReportsRunningCommandsAndAttempt(t *testing.T) {
 	if c2.Hello.GetReconnectAttempt() < 1 {
 		t.Errorf("reconnect_attempt = %d", c2.Hello.GetReconnectAttempt())
 	}
+	// The control plane has the second stream as soon as it sent Welcome; the agent may not have read it yet, and a result that
+	// finishes in between has no session to go to. A heartbeat shows the session is live.
+	if c2.Await(func(m *agentv1.AgentMessage) bool { return m.GetHeartbeat() != nil }, wait) == nil {
+		t.Fatal("no heartbeat on the second session")
+	}
 	// Finish the command while connected to the second session: the result is delivered there.
 	close(e.dk.BlockList)
 	if r := e.result(c2, "inflight"); r.GetStatus() != agentv1.CommandStatus_COMMAND_STATUS_SUCCEEDED {
