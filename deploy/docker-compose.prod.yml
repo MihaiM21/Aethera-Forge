@@ -64,6 +64,8 @@ services:
       Aethera__Proxy__AcmeEmail: ${AETHERA_ACME_EMAIL:-}
       # The UI's domain until one is saved in Settings > System (which then wins).
       Aethera__Proxy__ControlPlaneDomain: ${AETHERA_DOMAIN:-}
+      # First-run setup asks for this token when set (install.sh generates it on a new installation).
+      Aethera__Setup__Token: ${AETHERA_SETUP_TOKEN:-}
       Aethera__Proxy__Staging: ${AETHERA_ACME_STAGING:-false}
       # Proxies whose X-Forwarded-For / X-Forwarded-Proto are believed (comma-separated IPs or CIDRs; empty = loopback only). Only needed
       # when something other than Aethera's own proxy sits in front. Without it the UI is still reachable behind Traefik, but the session
@@ -73,7 +75,8 @@ services:
       Aethera__Updates__ApiBaseUrl: ${AETHERA_UPDATE_API_URL:-https://api.github.com}
       Aethera__Updates__Enabled: ${AETHERA_UPDATE_CHECK:-true}
     ports:
-      - "${AETHERA_HTTP_PORT:-8080}:8080"
+      # AETHERA_HTTP_BIND is empty (all addresses) or an address with a colon, e.g. "127.0.0.1:".
+      - "${AETHERA_HTTP_BIND:-}${AETHERA_HTTP_PORT:-8080}:8080"
       - "${AETHERA_GRPC_PORT:-9443}:9443"
     volumes:
       - aethera_data:/data

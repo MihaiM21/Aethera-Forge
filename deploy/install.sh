@@ -20,6 +20,8 @@
 #   --compose-file <path>     use this compose file instead of downloading docker-compose.prod.yml (for development)
 #   --http-port <n>           host port of the UI/API (AETHERA_HTTP_PORT, default 8080)
 #   --grpc-port <n>           host port of the agent gateway (AETHERA_GRPC_PORT, default 9443)
+#   --expose-http             with --domain, keep the plain HTTP port open to the network (AETHERA_EXPOSE_HTTP=1). Without it, a new
+#                             installation with a domain, an owner and the local agent listens on 127.0.0.1 only: the UI is served by the proxy
 #
 # Needs: Linux with systemd, root, curl. Installs Docker (get.docker.com) when it is missing. Running it again upgrades in place:
 # secrets in <dir>/.env are kept, never regenerated.
@@ -38,6 +40,7 @@ ORG_NAME="${AETHERA_ORG_NAME:-Aethera}"
 HTTP_PORT="${AETHERA_HTTP_PORT:-8080}"
 GRPC_PORT="${AETHERA_GRPC_PORT:-9443}"
 WITH_AGENT=1
+EXPOSE_HTTP="${AETHERA_EXPOSE_HTTP:-0}"
 COMPOSE_FILE_SRC=""
 FROM_SOURCE=0
 SOURCE_REF="${AETHERA_SOURCE_REF:-master}"
@@ -59,6 +62,7 @@ while [ $# -gt 0 ]; do
     --admin-name) ADMIN_NAME="${2:?--admin-name needs a value}"; shift 2 ;;
     --org-name) ORG_NAME="${2:?--org-name needs a value}"; shift 2 ;;
     --no-agent) WITH_AGENT=0; shift ;;
+    --expose-http) EXPOSE_HTTP=1; shift ;;
     --from-source) FROM_SOURCE=1; if [ $# -gt 1 ] && [ "${2#-}" = "$2" ]; then SOURCE_REF="$2"; shift; fi; shift ;;
     --compose-file) COMPOSE_FILE_SRC="${2:?--compose-file needs a value}"; shift 2 ;;
     --http-port) HTTP_PORT="${2:?--http-port needs a value}"; shift 2 ;;
@@ -162,6 +166,12 @@ env_set() {
   fi
 }
 
+# A first installation gets the safe defaults below; running the installer again never changes how an existing one is reached.
+FRESH=0
+[ -n "$(env_get AETHERA_DB_PASSWORD)" ] || FRESH=1
+# Until the first owner exists anyone who reaches the UI could register: setup asks for this token.
+[ "$FRESH" -eq 0 ] || [ -n "$(env_get AETHERA_SETUP_TOKEN)" ] || env_set AETHERA_SETUP_TOKEN "$(random_token)"
+
 [ -n "$(env_get AETHERA_DB_PASSWORD)" ] || env_set AETHERA_DB_PASSWORD "$(random_token)"
 if [ -z "$(env_get AETHERA_MASTER_KEY)" ]; then
   env_set AETHERA_MASTER_KEY "$(random_b64_32)"
@@ -196,6 +206,13 @@ if [ "$FROM_SOURCE" -eq 1 ]; then profiles=""; else profiles="updater"; fi
 env_set COMPOSE_PROFILES "$profiles"
 if [ "$WITH_AGENT" -eq 1 ]; then env_set AETHERA_AUTO_LOCAL_SERVER ""; else env_set AETHERA_AUTO_LOCAL_SERVER false; fi
 env_set AETHERA_HTTP_PORT "$HTTP_PORT"
+# The value is the address followed by a colon (the compose file puts it in front of the port). Loopback only when the proxy can come up
+# by itself (domain, owner and local agent), so the UI stays reachable.
+if [ "$EXPOSE_HTTP" = 1 ]; then
+  env_set AETHERA_HTTP_BIND ""
+elif [ "$FRESH" -eq 1 ] && [ -n "$DOMAIN" ] && [ -n "$ADMIN_EMAIL" ] && [ "$WITH_AGENT" -eq 1 ]; then
+  env_set AETHERA_HTTP_BIND "127.0.0.1:"
+fi
 env_set AETHERA_GRPC_PORT "$GRPC_PORT"
 
 # Settings the compose file reads, passed through when set in the environment of this script (private registry or mirror, a release
@@ -248,7 +265,7 @@ if [ -n "$ADMIN_EMAIL" ]; then
     if [ -z "$ADMIN_PASSWORD" ]; then ADMIN_PASSWORD="$(random_token)$(random_token | head -c 6)"; GENERATED_PASSWORD=1; fi
     say "Creating the first owner ($ADMIN_EMAIL)"
     curl -fsS -c "$JAR" -X POST -H 'Content-Type: application/json' "$BASE/api/v1/auth/setup" \
-      -d "{\"email\":\"$ADMIN_EMAIL\",\"password\":\"$ADMIN_PASSWORD\",\"displayName\":\"$ADMIN_NAME\",\"organizationName\":\"$ORG_NAME\"}" >/dev/null \
+      -d "{\"email\":\"$ADMIN_EMAIL\",\"password\":\"$ADMIN_PASSWORD\",\"displayName\":\"$ADMIN_NAME\",\"organizationName\":\"$ORG_NAME\",\"setupToken\":\"$(env_get AETHERA_SETUP_TOKEN)\"}" >/dev/null \
       || die "could not create the owner (password too short or weak? the API's message is above)"
   else
     warn "setup is already complete; skipping the owner and the local agent"
@@ -286,6 +303,10 @@ if [ -n "$ADMIN_EMAIL" ]; then
   [ "$GENERATED_PASSWORD" -eq 1 ] && echo "    Password:    $ADMIN_PASSWORD   (shown once; change it in Settings)"
 else
   echo "    Next:        open the URL and register: the first account becomes the owner."
+  [ -z "$(env_get AETHERA_SETUP_TOKEN)" ] || echo "    Setup token: $(env_get AETHERA_SETUP_TOKEN)   (the registration form asks for it)"
+fi
+if [ -n "$(env_get AETHERA_HTTP_BIND)" ]; then
+  echo "    Port $HTTP_PORT:   this machine only. Until the domain works: ssh -L $HTTP_PORT:127.0.0.1:$HTTP_PORT <user>@$PUBLIC_HOST, then http://127.0.0.1:$HTTP_PORT"
 fi
 if [ "$FROM_SOURCE" -eq 1 ]; then
   echo "    Manage:      docker compose -f $COMPOSE --env-file $ENV_FILE ps | logs -f   (update: run this installer again)"
