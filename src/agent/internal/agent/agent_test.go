@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -118,6 +119,9 @@ func TestUnsupportedCommandsAreRejectedNotFaked(t *testing.T) {
 }
 
 func TestPolicyRejectsDockerSocketBindMount(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Linux host paths: the agent only runs on Linux")
+	}
 	e := newEnv(t, setup{})
 	c := e.nextConn()
 	spec := &agentv1.ContainerSpec{

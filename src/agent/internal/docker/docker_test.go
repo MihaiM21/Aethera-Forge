@@ -104,3 +104,22 @@ func TestHealthFromStatusAndStates(t *testing.T) {
 		t.Fatal("state parsing wrong")
 	}
 }
+
+func TestCheckRegistryAuthRefusesOtherRegistries(t *testing.T) {
+	auth := func(server string) *agentv1.RegistryAuth { return &agentv1.RegistryAuth{Server: server, Username: "u"} }
+	for _, ok := range []struct{ ref, server string }{
+		{"ghcr.io/acme/app:1", "ghcr.io"}, {"nginx", "https://index.docker.io/v1/"}, {"docker.io/library/nginx", "registry-1.docker.io"},
+		{"registry.example.com:5000/app", "registry.example.com:5000"}, {"anything.example/app", ""},
+	} {
+		if err := CheckRegistryAuth(ok.ref, auth(ok.server)); err != nil {
+			t.Errorf("%s with %q: %v", ok.ref, ok.server, err)
+		}
+	}
+	for _, bad := range []struct{ ref, server string }{
+		{"evil.example/app", "ghcr.io"}, {"acme/app", "ghcr.io"}, {"MyHost/app", "docker.io"}, {"ghcr.io.evil.example/app", "ghcr.io"},
+	} {
+		if err := CheckRegistryAuth(bad.ref, auth(bad.server)); err == nil {
+			t.Errorf("%s with %q was accepted", bad.ref, bad.server)
+		}
+	}
+}

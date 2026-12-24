@@ -4,9 +4,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	agentv1 "github.com/mihaim21/aethera-forge/agent/gen/aethera/agent/v1"
@@ -140,8 +145,95 @@ func TestCloneUsesEnvForTokenNotArgs(t *testing.T) {
 	if fetch == nil || !strings.Contains(strings.Join(fetch.Args, " "), "--depth=1 origin main") {
 		t.Fatalf("fetch = %v", fetch)
 	}
-	if !strings.Contains(strings.Join(fetch.Env, " "), "http.extraHeader") {
+	if !strings.Contains(strings.Join(fetch.Env, " "), "GIT_CONFIG_KEY_0=http.https://github.com/.extraHeader") {
 		t.Fatalf("env = %v", fetch.Env)
+	}
+}
+
+// Real git: the token reaches the repository's host and no other, so a submodule elsewhere never sees it.
+func TestCloneSendsTokenOnlyToTheRepositoryHost(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	server := func(seen *[]string) *httptest.Server {
+		var mu sync.Mutex
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			mu.Lock()
+			*seen = append(*seen, req.Header.Get("Authorization"))
+			mu.Unlock()
+			http.NotFound(w, req)
+		}))
+	}
+	var own, other []string
+	a, b := server(&own), server(&other)
+	defer a.Close()
+	defer b.Close()
+
+	r := &recorder{}
+	src := &agentv1.GitSource{
+		Url: a.URL + "/a/b.git", Ref: "main",
+		Credentials: &agentv1.GitCredentials{Material: &agentv1.GitCredentials_HttpsToken{HttpsToken: &agentv1.HttpsTokenCredential{
+			Token: &agentv1.SecretValue{Value: "s3cret-token"},
+		}}},
+	}
+	if _, err := Clone(context.Background(), r, src, t.TempDir(), &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	env := r.calls[0].Env
+	for _, url := range []string{a.URL + "/a/b.git", b.URL + "/evil/module.git"} {
+		cmd := exec.Command("git", "ls-remote", url)
+		cmd.Env = append(os.Environ(), env...)
+		_ = cmd.Run() // both servers answer 404
+	}
+	if len(own) == 0 || !strings.HasPrefix(own[0], "Basic ") {
+		t.Fatalf("the repository host got %q", own)
+	}
+	if len(other) == 0 {
+		t.Fatal("the other host was not contacted")
+	}
+	for _, header := range other {
+		if header != "" {
+			t.Fatalf("another host received the credential: %q", header)
+		}
+	}
+}
+
+func TestCloneRefusesAmbiguousCredentialURL(t *testing.T) {
+	r := &recorder{}
+	src := &agentv1.GitSource{
+		Url: `https://github.com\@evil.example/x.git`,
+		Credentials: &agentv1.GitCredentials{Material: &agentv1.GitCredentials_HttpsToken{HttpsToken: &agentv1.HttpsTokenCredential{
+			Token: &agentv1.SecretValue{Value: "s3cret-token"},
+		}}},
+	}
+	if _, err := Clone(context.Background(), r, src, t.TempDir(), &bytes.Buffer{}); err == nil || len(r.calls) != 0 {
+		t.Fatalf("err=%v calls=%d", err, len(r.calls))
+	}
+}
+
+func TestCloneRemembersSSHHostKeysUnlessTheyArePinned(t *testing.T) {
+	KnownHostsFile = filepath.Join(t.TempDir(), "known_hosts")
+	defer func() { KnownHostsFile = "" }()
+	command := func(knownHosts string) string {
+		r := &recorder{}
+		src := &agentv1.GitSource{
+			Url: "git@github.com:a/b.git", Ref: "main",
+			Credentials: &agentv1.GitCredentials{Material: &agentv1.GitCredentials_SshKey{SshKey: &agentv1.SshKeyCredential{
+				PrivateKey: &agentv1.SecretValue{Value: "key"}, KnownHosts: knownHosts,
+			}}},
+		}
+		_, _ = Clone(context.Background(), r, src, t.TempDir(), io.Discard)
+		if len(r.calls) == 0 {
+			t.Fatal("git was not run")
+		}
+		return strings.Join(r.calls[0].Env, " ")
+	}
+	remembered := "UserKnownHostsFile=" + filepath.ToSlash(KnownHostsFile)
+	if env := command(""); !strings.Contains(env, remembered) || !strings.Contains(env, "StrictHostKeyChecking=accept-new") {
+		t.Fatalf("unpinned: %s", env)
+	}
+	if env := command("github.com ssh-ed25519 AAAA"); strings.Contains(env, remembered) || !strings.Contains(env, "StrictHostKeyChecking=yes") {
+		t.Fatalf("pinned: %s", env)
 	}
 }
 

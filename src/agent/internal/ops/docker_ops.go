@@ -9,6 +9,7 @@ import (
 	agentv1 "github.com/mihaim21/aethera-forge/agent/gen/aethera/agent/v1"
 	"github.com/mihaim21/aethera-forge/agent/internal/dispatch"
 	"github.com/mihaim21/aethera-forge/agent/internal/docker"
+	"github.com/mihaim21/aethera-forge/agent/internal/policy"
 )
 
 // ---------------------------------------------------------------------------
@@ -25,19 +26,13 @@ func (d *Deps) containerCreate(ctx context.Context, env *dispatch.Env) (*agentv1
 	if spec == nil || spec.GetImage() == "" {
 		return nil, invalidArg("container spec with an image is required")
 	}
+	replace := false
 	if name := spec.GetName(); name != "" {
 		if _, err := d.Docker.ContainerInspect(ctx, name, false); err == nil {
 			if !req.GetReplaceExisting() {
 				return nil, dispatch.Errorf(agentv1.ErrorCode_ERROR_CODE_ALREADY_EXISTS, "container %q already exists", name)
 			}
-			env.Progress("replace", "removing existing container", -1)
-			if err := d.Docker.ContainerStop(ctx, name, dur(spec.GetStopTimeout())); err != nil && !isNotFound(err) {
-				// A container that is not running cannot be stopped; removal with force copes.
-				_ = err
-			}
-			if err := d.Docker.ContainerRemove(ctx, name, true, false); err != nil && !isNotFound(err) {
-				return nil, err
-			}
+			replace = true
 		} else if !isNotFound(err) {
 			return nil, err
 		}
@@ -48,6 +43,25 @@ func (d *Deps) containerCreate(ctx context.Context, env *dispatch.Env) (*agentv1
 				return nil, err
 			}
 		} else if err != nil {
+			return nil, err
+		}
+	}
+	// Before anything is removed or created: an image must not steer the reverse proxy with its own labels.
+	if img, err := d.Docker.ImageInspect(ctx, spec.GetImage()); err == nil {
+		if keys := policy.ForeignRoutingLabels(img.GetLabels(), spec.GetLabels()); len(keys) > 0 {
+			return nil, dispatch.Errorf(agentv1.ErrorCode_ERROR_CODE_POLICY_VIOLATION,
+				"the image sets reverse proxy labels (%s), which Aethera manages: remove them from the image and add a domain instead", strings.Join(keys, ", "))
+		}
+	} else if !isNotFound(err) {
+		return nil, err
+	}
+	if name := spec.GetName(); replace {
+		env.Progress("replace", "removing existing container", -1)
+		if err := d.Docker.ContainerStop(ctx, name, dur(spec.GetStopTimeout())); err != nil && !isNotFound(err) {
+			// A container that is not running cannot be stopped; removal with force copes.
+			_ = err
+		}
+		if err := d.Docker.ContainerRemove(ctx, name, true, false); err != nil && !isNotFound(err) {
 			return nil, err
 		}
 	}

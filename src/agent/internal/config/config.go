@@ -87,6 +87,8 @@ type Config struct {
 	TrustSystemRoots      bool   `yaml:"trust_system_roots"`
 	MaxConcurrentCommands int    `yaml:"max_concurrent_commands"`
 	LogLevel              string `yaml:"log_level"`
+	// Refuse interactive terminals in containers (ADR 0016) on this server.
+	DisableTerminal bool `yaml:"disable_terminal"`
 	// Base64 Ed25519 public key; when set, self-updates must carry a signature.
 	ReleasePublicKey string `yaml:"release_public_key"`
 	Policy           Policy `yaml:"policy"`

@@ -4,14 +4,15 @@
 package agent
 
 import (
-	"net"
-	"path/filepath"
 	"context"
 	"crypto/tls"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/netip"
+	"path/filepath"
+	"slices"
 
 	"sync"
 	"sync/atomic"
@@ -37,6 +38,7 @@ import (
 	"github.com/mihaim21/aethera-forge/agent/internal/proxy"
 	"github.com/mihaim21/aethera-forge/agent/internal/selfupdate"
 	"github.com/mihaim21/aethera-forge/agent/internal/state"
+	"github.com/mihaim21/aethera-forge/agent/internal/terminal"
 	"github.com/mihaim21/aethera-forge/agent/internal/transport"
 )
 
@@ -56,13 +58,13 @@ type Options struct {
 	Version   string
 	Logger    *slog.Logger
 	// Exe enables self-update when set (path of the running binary).
-	Exe       string
+	Exe string
 	// DeployTools enables the build, compose and proxy subsystems (they need the docker and git CLIs on the host).
 	DeployTools bool
 	Restarter   selfupdate.Restarter
-	Clock     transport.Clock
-	Rand      func() float64
-	Now       func() time.Time
+	Clock       transport.Clock
+	Rand        func() float64
+	Now         func() time.Time
 	// Test hooks.
 	DialOptions    []grpc.DialOption
 	Keepalive      *keepalive.ClientParameters
@@ -72,9 +74,9 @@ type Options struct {
 	// ExitAfterOffline makes Run fail (so a container restart policy starts the agent again) when the control plane could not be reached
 	// for this long. Zero retries forever, which is right under systemd; the container of this machine's agent sets it.
 	ExitAfterOffline time.Duration
-	StatusInterval time.Duration
-	RenewCheck     time.Duration
-	LogConfig      logstream.Config
+	StatusInterval   time.Duration
+	RenewCheck       time.Duration
+	LogConfig        logstream.Config
 	// LogForwarder, when set, receives the AGENT log stream once Run starts.
 	LogForwarder *LogForwarder
 	// DiskUsageFn overrides host disk measurement for the disk guardrail (tests).
@@ -92,13 +94,15 @@ type Agent struct {
 	client   *transport.Client
 	disp     *dispatch.Dispatcher
 	logs     *logstream.Manager
-	pol      *policy.Policy
-	ring     *events.Ring
-	conv     *events.Converter
-	updater  *selfupdate.Updater
-	store    *dispatch.IdemStore
-	deps     *ops.Deps
-	mesh     *mesh.Manager
+	// Interactive shells in containers (ADR 0016).
+	terminals *terminal.Manager
+	pol       *policy.Policy
+	ring      *events.Ring
+	conv      *events.Converter
+	updater   *selfupdate.Updater
+	store     *dispatch.IdemStore
+	deps      *ops.Deps
+	mesh      *mesh.Manager
 
 	processID     string
 	dockerStatus  atomic.Int32
@@ -167,6 +171,16 @@ func (a *Agent) tlsConfigFor(ep string) (*tls.Config, error) {
 	return nil, err
 }
 
+// capabilities is what Hello announces: the command handlers' plus the sessions
+// that are not commands.
+func (a *Agent) capabilities() []string {
+	caps := a.disp.Capabilities()
+	if a.o.Config.DisableTerminal {
+		return caps
+	}
+	return append(slices.Clone(caps), terminal.Capability)
+}
+
 // Run connects and serves until ctx ends.
 func (a *Agent) Run(ctx context.Context) error {
 	cfg := a.o.Config
@@ -200,6 +214,7 @@ func (a *Agent) Run(ctx context.Context) error {
 		HealthyAfter: a.o.HealthyAfter, TLSRetry: a.o.TLSRetry, GiveUpAfter: a.o.ExitAfterOffline,
 	})
 	a.logs = logstream.NewManager(a.client, a.o.LogConfig)
+	a.terminals = &terminal.Manager{Docker: a.o.Docker, Policy: a.pol, Send: a.client.SendData, Log: a.log}
 	if a.o.LogForwarder != nil {
 		a.o.LogForwarder.Attach(a.logs.Open(AgentLogStreamID, agentv1.LogSource_LOG_SOURCE_AGENT, false, nil))
 	}
@@ -225,6 +240,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	if a.o.DeployTools {
 		work := string(a.o.Dir)
 		runner := build.OSRunner{}
+		build.KnownHostsFile = filepath.Join(work, "ssh_known_hosts")
 		a.deps.Builder = &build.Service{
 			Runner: runner, Docker: a.o.Docker, Engines: build.DefaultEngines(), WorkDir: filepath.Join(work, "build"), Now: a.o.Now,
 			Builders: &build.BuildKit{Runner: runner, Docker: a.o.Docker}, // the build quota (ADR 0012)

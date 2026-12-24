@@ -48,6 +48,9 @@ type Fake struct {
 	VolumeOpts map[string]map[string]string
 	Execs      []docker.ExecSpec
 	Helpers    []docker.HelperSpec
+	// The last terminal started (see terminal.go).
+	terminal     *FakeTerminal
+	terminalSpec docker.TerminalSpec
 	// InitialLogs are written first by ContainerLogs.
 	InitialLogs []LogLine
 	logCh       chan LogLine

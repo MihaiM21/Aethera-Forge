@@ -160,8 +160,14 @@ func TestUpWritesFilesAndRunsCompose(t *testing.T) {
 	if len(res.Services) != 2 || res.Services[0].Service != "db" || res.Services[1].Ports[0].HostPort != 8080 {
 		t.Fatalf("services = %v", res.Services)
 	}
-	up := strings.Join(r.calls[1].Args, " ") // the first call resolves the configuration
-	for _, want := range []string{"compose -p shop --project-directory " + filepath.Join(dir, "shop"), "up -d", "--pull always", "--remove-orphans", "--wait --wait-timeout 90", "compose.aethera.yaml", "--env-file"} {
+	create := strings.Join(r.calls[1].Args, " ") // the first call resolves the configuration
+	for _, want := range []string{" create ", "--pull always", "--remove-orphans", "compose.aethera.yaml"} {
+		if !strings.Contains(create, want) {
+			t.Errorf("missing %q in %s", want, create)
+		}
+	}
+	up := strings.Join(lastCall(r, "up").Args, " ")
+	for _, want := range []string{"compose -p shop --project-directory " + filepath.Join(dir, "shop"), "up -d", "--pull never", "--remove-orphans", "--wait --wait-timeout 90", "compose.aethera.yaml", "--env-file"} {
 		if !strings.Contains(up, want) {
 			t.Errorf("missing %q in %s", want, up)
 		}

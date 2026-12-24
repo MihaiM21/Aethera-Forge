@@ -18,6 +18,8 @@ import (
 var (
 	scpLike = regexp.MustCompile(`^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[^\s]+$`)
 	shaRe   = regexp.MustCompile(`^[0-9a-fA-F]{7,64}$`)
+	// A plain host name or bracketed IPv6 literal with an optional port.
+	hostPort = regexp.MustCompile(`^([A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(:[0-9]{1,5})?$`)
 )
 
 // ValidateGitURL accepts https, http, ssh, git and scp-like URLs and rejects anything git could treat as an option or a
@@ -60,6 +62,25 @@ func validateGitSource(src *agentv1.GitSource, allowLocalURL bool) error {
 	return nil
 }
 
+// credentialScope is the origin (https://host[:port]/) an HTTP credential for raw may be sent to, or "" when raw is not
+// cloned over HTTP (SSH never uses it). An address whose host another program could read differently is refused.
+func credentialScope(raw string) (string, error) {
+	if scpLike.MatchString(raw) {
+		return "", nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", fmt.Errorf("invalid git url")
+	}
+	if u.Scheme != "https" && u.Scheme != "http" {
+		return "", nil
+	}
+	if strings.ContainsRune(raw, '\\') || !hostPort.MatchString(u.Host) {
+		return "", fmt.Errorf("git url cannot be used with a credential")
+	}
+	return u.Scheme + "://" + u.Host + "/", nil
+}
+
 // ShallowByDefault returns src with depth 1 when neither a depth nor an exact commit was asked for (what builds use).
 func ShallowByDefault(src *agentv1.GitSource) *agentv1.GitSource { return withDepth(src) }
 
@@ -75,6 +96,10 @@ type Checkout struct {
 	Dir    string
 	Commit string
 }
+
+// KnownHostsFile keeps the SSH host keys seen for repositories without pinned ones: the first connection to a host is
+// trusted, a later change of its key is refused. Empty = nothing is remembered. Set once when the agent starts.
+var KnownHostsFile string
 
 // Clone fetches src into dir and returns the checked-out commit. Credentials reach git through the environment (HTTPS
 // token) or a 0600 temp key file (SSH), so they never appear on a command line.
@@ -94,7 +119,12 @@ func clone(ctx context.Context, r Runner, src *agentv1.GitSource, dir string, lo
 		return nil, err
 	}
 
-	env := []string{"GIT_TERMINAL_PROMPT=0"}
+	// Only the transports ValidateGitURL accepts, for the repository and for every submodule it names (no ext::, no file://).
+	protocols := "https:http:ssh:git"
+	if allowLocalURL {
+		protocols += ":file"
+	}
+	env := []string{"GIT_TERMINAL_PROMPT=0", "GIT_ALLOW_PROTOCOL=" + protocols}
 	var cleanups []func()
 	defer func() {
 		for _, c := range cleanups {
@@ -109,7 +139,15 @@ func clone(ctx context.Context, r Runner, src *agentv1.GitSource, dir string, lo
 			user = "x-access-token"
 		}
 		tok := base64.StdEncoding.EncodeToString([]byte(user + ":" + m.HttpsToken.GetToken().GetValue()))
-		env = append(env, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http.extraHeader", "GIT_CONFIG_VALUE_0=Authorization: Basic "+tok)
+		// The header is scoped to the repository's own origin: git sends it there and nowhere else, so a submodule (or anything
+		// else) on another host never sees the token.
+		scope, err := credentialScope(src.GetUrl())
+		if err != nil {
+			return nil, err
+		}
+		if scope != "" {
+			env = append(env, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http."+scope+".extraHeader", "GIT_CONFIG_VALUE_0=Authorization: Basic "+tok)
+		}
 	case *agentv1.GitCredentials_SshKey:
 		f, err := os.CreateTemp("", "aethera-key-*")
 		if err != nil {
@@ -136,6 +174,8 @@ func clone(ctx context.Context, r Runner, src *agentv1.GitSource, dir string, lo
 			cleanups = append(cleanups, func() { os.Remove(khFile) })
 			strict = "yes"
 			ssh += " -o UserKnownHostsFile=" + filepath.ToSlash(khFile)
+		} else if KnownHostsFile != "" {
+			ssh += " -o UserKnownHostsFile=" + filepath.ToSlash(KnownHostsFile)
 		}
 		env = append(env, "GIT_SSH_COMMAND="+ssh+" -o StrictHostKeyChecking="+strict)
 	}

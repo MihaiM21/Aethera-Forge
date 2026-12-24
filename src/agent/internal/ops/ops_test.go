@@ -250,6 +250,26 @@ func TestContainerCreateReplaceExisting(t *testing.T) {
 	}
 }
 
+func TestContainerCreateRefusesAnImageWithRoutingLabels(t *testing.T) {
+	d, f := newDeps()
+	addImage(f, "sha256:evil", []string{"evil:1"}, time.Hour, map[string]string{"traefik.enable": "true", "traefik.http.routers.x.rule": "Host(`a.example`)"})
+	f.AddContainer(&agentv1.ContainerInfo{Id: "old", Name: "app", Image: "app:1", State: agentv1.ContainerState_CONTAINER_STATE_RUNNING})
+	create := func(labels map[string]string) error {
+		_, err := d.containerCreate(context.Background(), envFor(&agentv1.Command{Request: &agentv1.Command_ContainerCreate{ContainerCreate: &agentv1.ContainerCreate{
+			Spec: &agentv1.ContainerSpec{Image: "evil:1", Name: "app", Labels: labels}, ReplaceExisting: true,
+		}}}))
+		return err
+	}
+	err := create(map[string]string{"traefik.enable": "true"})
+	var de *dispatch.Error
+	if !errors.As(err, &de) || de.Code != agentv1.ErrorCode_ERROR_CODE_POLICY_VIOLATION || !strings.Contains(err.Error(), "traefik.http.routers.x.rule") {
+		t.Fatalf("err = %v", err)
+	}
+	if _, ok := f.Containers["old"]; !ok {
+		t.Fatal("the running container was removed before the image was refused")
+	}
+}
+
 func TestImagePullResultDigestAndAlreadyPresent(t *testing.T) {
 	d, f := newDeps()
 	ctx := context.Background()

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -72,7 +73,7 @@ func TestWriteFileAtomicSetsModeAndReplaces(t *testing.T) {
 	}
 	b, _ := os.ReadFile(p)
 	st, _ := os.Stat(p)
-	if string(b) != "two" || st.Mode().Perm() != 0o600 {
+	if string(b) != "two" || (runtime.GOOS != "windows" && st.Mode().Perm() != 0o600) {
 		t.Fatalf("content %q mode %v", b, st.Mode().Perm())
 	}
 	entries, _ := os.ReadDir(filepath.Dir(p))
@@ -88,7 +89,7 @@ func TestEnsureCreatesPrivateTree(t *testing.T) {
 	}
 	for _, p := range []string{string(d), d.StatePath(), d.ProjectsPath()} {
 		st, err := os.Stat(p)
-		if err != nil || !st.IsDir() || st.Mode().Perm()&0o077 != 0 {
+		if err != nil || !st.IsDir() || (runtime.GOOS != "windows" && st.Mode().Perm()&0o077 != 0) {
 			t.Errorf("%s: %v %v", p, st, err)
 		}
 	}
