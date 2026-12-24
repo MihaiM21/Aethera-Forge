@@ -66,6 +66,8 @@ Detectors: deployment, backup and task results (from their job handlers); agent 
 
 Email: SMTP (MailKit; STARTTLS, implicit TLS or none) or Resend's HTTP API. Recipients: the organization's administrators and owners and/or a list. Webhook: `POST` JSON, `X-Aethera-Signature: sha256=<hex HMAC of the body>`, `X-Aethera-Event`, 10 s timeout, the same SSRF rules as Git webhooks' outbound calls. Mail and webhook bodies never contain secret values.
 
+Chat channels (`discord`, `slack`, `telegram`): each posts only to its service's own host (`discord.com/api/webhooks/`, `hooks.slack.com/services/`, `api.telegram.org`). What authorizes the post (the webhook URL or the bot token) is a managed secret, never returned by the API and masked in delivery errors. Event text is sent so that it cannot mention anyone (`allowed_mentions` empty on Discord, `<>&` escaped on Slack, no `parse_mode` on Telegram).
+
 ## Compose from the repository
 
 With `ComposeSource.FilePath` set (and the application's Git source), the agent checks the repository out into the project directory, validates the resolved file with the same policy as inline files (`docker compose config` output: no privileged, no host network/PID, binds only under the allowed prefixes, no Docker socket), builds `build:` services with `--build-arg` values from the environment and runs `compose up --build --wait` with Aethera's override. `compose.inspect` lists services and ports so each domain can name its `compose_service`; the override file puts the proxy labels and network on that service. A domain without a service on a compose application is refused.

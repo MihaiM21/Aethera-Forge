@@ -260,6 +260,21 @@ Constraints (validated at config time): HTTP(S) routed apps only; no fixed host-
 - **Rollback** (`POST /applications/{id}/rollback {deploymentId}`) creates a **new** deployment (`trigger = rollback`, `rollback_of_deployment_id`), runs Source/Build as `skipped`, makes sure the image exists on the target server (present locally, else `ImagePull` by digest from the registry, else fails at **Image** with `rollback.image_unavailable`), then executes the configured strategy with the old snapshot. History stays linear and auditable; "Deployment #102" restored shows as #105 "rollback of #102".
 - Database migrations are not rolled back (documented limitation); the UI warns when the deployment being restored is older than a schema-affecting one marked by the user.
 
+### Deploy commands and watch paths
+
+An application may carry two commands (`DeploymentSnapshot.Hooks`, run with `sh -c` through `container.exec`, never on the host):
+
+- **Pre-deploy** runs in the version that is running now, before anything changes. With no running container (first deployment, crashed version) it is skipped, so a broken version never blocks its own replacement. A non-zero exit fails the deployment at `Container`.
+- **Post-deploy** runs in the new container after its health check and before the old one is removed. A non-zero exit fails the deployment at `Running`; recreate restores the old container and low-downtime keeps it. It is the place for migrations: the new code has them. A compose project is already replaced at that point and is not restored.
+
+A rollback runs the commands of the snapshot it re-applies. Pull request previews run none: a migration from unmerged code must not run by itself.
+
+Watch paths filter webhook pushes only. The filter needs the full list of changed files; without it (no commits listed, a truncated list, a force push, a new branch) the push deploys.
+
+### Shared variables
+
+`shared_variables` rows belong to a project or to one environment. Nothing receives them by itself: an **application** variable refers to one as `{{project.NAME}}` or `{{environment.NAME}}` (Coolify's syntax, so imports keep working). The snapshot resolves references when it is frozen: plain ones are filled in; a value that is exactly one secret reference becomes an ordinary secret entry; a mix of text and secrets stays a template with secret version references and is composed, in one pass, only for the container. A reference to a missing variable fails the deployment. An API token needs `secrets:write` to write a reference to anything but an existing plain variable.
+
 ## 6. Logs
 
 ### Streams and sources

@@ -65,7 +65,7 @@ Instance setting `mesh`: `provider` (`none` default, `wireGuard`, `tailscale`), 
 
 ## Pull request previews
 
-**Settings** (on the application): `PreviewsEnabled`, `PreviewAllowForks` (false), `PreviewServerId` (null = the application's server), `PreviewMaxActive` (null = 10). Environment variables with `IsPreview` apply only to previews and override a regular variable with the same key.
+**Settings** (on the application): `PreviewsEnabled`, `PreviewAllowForks` (false), `PreviewServerId` (null = the application's server), `PreviewMaxActive` (null = 10), `PreviewShareProduction` (false). Environment variables with `IsPreview` apply only to previews and override a regular variable with the same key.
 
 **Events.** The existing webhook endpoint also accepts GitHub `pull_request` (`opened`, `reopened`, `synchronize`, `closed`) and GitLab `Merge Request Hook` (`open`, `reopen`, `update` with new commits, `close`, `merge`), signature checked as for pushes. A pull request from a fork is ignored (delivery recorded as `Ignored`, with the reason) unless `PreviewAllowForks`. Only pull requests targeting the application's branch are previewed.
 
@@ -91,5 +91,5 @@ Where the implementation adds to or differs from the text above:
 ## Security notes
 
 - The mesh commands configure one named interface. The agent refuses an interface name other than `aethera0`/`tailscale0`, addresses outside the configured CIDR, and allowed IPs wider than `/32` per peer.
-- Preview deployments run code from a pull request with the application's (and preview) secrets: forks are off by default and the setting says so.
+- Preview deployments run code from a pull request nobody has reviewed. By default they get the plain and preview-only variables, not the application's secrets, and join none of its networks. `PreviewShareProduction` (Administrator) gives both back to previews of the repository's own branches, never to a fork's. Forks are off by default. Routed previews still share the proxy network with other routed containers.
 - Registry credentials for pushes are resolved like pull credentials: decrypted in memory, registered for log redaction, never stored in a snapshot.
