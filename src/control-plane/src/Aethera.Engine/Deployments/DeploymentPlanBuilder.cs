@@ -197,7 +197,7 @@ public static class DeploymentPlanBuilder
         var liveness = s.Runtime.HealthType == HealthCheckType.None && facts is not null;
         var common = new DeploymentPlan
         {
-            ServerId = c.ServerId, Container = container, PreviousContainer = c.PreviousContainer, Networks = allNetworks,
+            ServerId = c.ServerId, Container = container, PreviousContainer = c.PreviousContainer, Networks = allNetworks, Hooks = s.Hooks,
             InternalNetworks = s.Networks.Where(n => n.Internal).Select(n => n.DockerName).ToHashSet(),
             JobId = c.JobId, OrganizationId = c.OrganizationId, OnLog = c.OnLog,
             HealthFor = health,
@@ -242,7 +242,7 @@ public static class DeploymentPlanBuilder
             ServerId = p.ServerId, Container = p.Container, PreviousContainer = p.PreviousContainer, Networks = p.Networks, InternalNetworks = p.InternalNetworks, JobId = p.JobId,
             OrganizationId = p.OrganizationId, OnLog = p.OnLog, HealthFor = p.HealthFor, HealthTimeout = p.HealthTimeout, HealthInterval = p.HealthInterval,
             HealthRetries = p.HealthRetries, HealthStartPeriod = p.HealthStartPeriod, HealthSuccessThreshold = p.HealthSuccessThreshold, StopTimeout = p.StopTimeout,
-            DetectedPort = p.DetectedPort, WriteLog = p.WriteLog, Narrate = p.Narrate, WithImage = p.WithImage,
+            DetectedPort = p.DetectedPort, WriteLog = p.WriteLog, Narrate = p.Narrate, WithImage = p.WithImage, Hooks = p.Hooks,
             ImageReference = imageReference, LocalImage = local, PullAuth = pullAuth, Build = build, PullPolicy = pullPolicy,
         };
 
@@ -298,10 +298,7 @@ public static class DeploymentPlanBuilder
         };
     }
 
-    private static EnvVarSpec ToSpec(EnvEntry e, PlanContext c) =>
-        e.SecretId is { } id
-            ? EnvVarSpec.OfSecret(e.Key, c.ResolveSecret(id, e.SecretVersion ?? 0))
-            : EnvVarSpec.OfPlain(e.Key, e.Value ?? "");
+    private static EnvVarSpec ToSpec(EnvEntry e, PlanContext c) => e.ToSpec(c.ResolveSecret);
 
     /// <summary>Probes 2 s apart of the liveness check: about 20 s for a plain image, about 3 minutes for one whose HEALTHCHECK must pass.</summary>
     internal const int LivenessRetries = 10, LivenessRetriesWithHealthcheck = 90, LivenessSuccesses = 3;
@@ -526,7 +523,7 @@ public static class DeploymentPlanBuilder
         var allNetworks = s.Networks.Select(n => n.DockerName).Concat(routes.Count > 0 ? [c.ProxyNetwork] : []).Distinct().ToList();
         return new DeploymentPlan
         {
-            ServerId = c.ServerId, JobId = c.JobId, OrganizationId = c.OrganizationId, OnLog = c.OnLog, PreviousContainer = c.PreviousContainer,
+            ServerId = c.ServerId, JobId = c.JobId, OrganizationId = c.OrganizationId, OnLog = c.OnLog, PreviousContainer = c.PreviousContainer, Hooks = s.Hooks,
             Networks = allNetworks, InternalNetworks = s.Networks.Where(n => n.Internal).Select(n => n.DockerName).ToHashSet(),
             Compose = project with { OverrideFile = overrideFile, Env = interpolation, RegistryAuths = c.Registry is null ? null : [c.Registry] },
         };

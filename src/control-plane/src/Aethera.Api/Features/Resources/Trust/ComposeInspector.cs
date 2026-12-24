@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Aethera.Domain;
 using YamlDotNet.Core;
 using YamlDotNet.Core.Events;
 using YamlDotNet.RepresentationModel;
@@ -13,7 +14,8 @@ public sealed record ComposeFinding(string Pointer, string Reason);
 public sealed record ComposeBindSource(string Pointer, string Source);
 
 /// <summary>What <see cref="ComposeInspector"/> found in a compose document.</summary>
-public sealed record ComposeAnalysis(IReadOnlyList<ComposeFinding> RestrictedOptions, IReadOnlyList<ComposeBindSource> BindSources);
+public sealed record ComposeAnalysis(
+    IReadOnlyList<ComposeFinding> RestrictedOptions, IReadOnlyList<ComposeBindSource> BindSources, IReadOnlyList<ComposeFinding> ManagedLabels);
 
 /// <summary>The compose document cannot be read (not YAML, not a compose shape, too large or too complex).</summary>
 public sealed class ComposeInvalidException(string message) : Exception(message);
@@ -63,6 +65,7 @@ public static class ComposeInspector
 
         var findings = new List<ComposeFinding>();
         var binds = new List<ComposeBindSource>();
+        var labels = new List<ComposeFinding>();
         var budget = new Budget();
 
         var services = Find(root, "services", budget) as YamlMappingNode
@@ -72,7 +75,9 @@ public static class ComposeInspector
         {
             if (nameNode is not YamlScalarNode name) throw new ComposeInvalidException("Service names must be plain strings.");
             if (serviceNode is not YamlMappingNode service) throw new ComposeInvalidException($"Service '{name.Value}' must be a mapping.");
-            InspectService(service, "/services/" + Escape(name.Value ?? ""), reservedPorts, findings, binds, budget);
+            var pointer = "/services/" + Escape(name.Value ?? "");
+            InspectService(service, pointer, reservedPorts, findings, binds, budget);
+            InspectLabels(service, pointer, labels, budget);
         }
 
         if (Find(root, "include", budget) is not null)
@@ -82,7 +87,34 @@ public static class ComposeInspector
         foreach (var section in new[] { "secrets", "configs" })
             InspectFileSources(Find(root, section, budget), "/" + section, findings, binds, budget);
 
-        return new ComposeAnalysis(findings, binds);
+        return new ComposeAnalysis(findings, binds, labels);
+    }
+
+    // ---- labels ---------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>Labels only Aethera sets (routing, <c>aethera.*</c>), on the container or on the image a service builds.</summary>
+    private static void InspectLabels(YamlMappingNode service, string pointer, List<ComposeFinding> findings, Budget budget)
+    {
+        if (Find(service, "label_file", budget) is not null)
+            findings.Add(new(pointer + "/label_file", "reads labels from a file"));
+        Check(Find(service, "labels", budget), pointer + "/labels");
+        if (Find(service, "build", budget) is YamlMappingNode build) Check(Find(build, "labels", budget), pointer + "/build/labels");
+
+        void Check(YamlNode? node, string at)
+        {
+            var pairs = node switch
+            {
+                YamlMappingNode map => Entries(map, budget).Select(e => (Key: Text(e.Key), Value: Text(e.Value))),
+                YamlSequenceNode list => Items(list, budget).Select(i => Text(i.Item).Split('=', 2)).Select(p => (Key: p[0], Value: p.Length > 1 ? p[1] : "")),
+                null => [],
+                _ => [(Key: "$", Value: "")], // ${VARIABLE} instead of a mapping: it cannot be judged
+            };
+            foreach (var (key, value) in pairs.ToList())
+            {
+                if (key.Contains('$', StringComparison.Ordinal) || key.StartsWith("aethera.", StringComparison.OrdinalIgnoreCase) || RoutingLabels.IsRouting(key, value))
+                    findings.Add(new($"{at}/{Escape(key)}", "a label Aethera manages"));
+            }
+        }
     }
 
     // ---- bounds ---------------------------------------------------------------------------------------------------------------------

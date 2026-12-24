@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Aethera.Domain;
+using Aethera.Domain.Transport;
 
 namespace Aethera.Engine.Deployments;
 
@@ -39,6 +40,9 @@ public sealed record DeploymentSnapshot
     /// <summary>Extra container labels of the workload (administrators only), merged over the generated ones. Null in snapshots from before ADR 0010.</summary>
     public Dictionary<string, string>? CustomLabels { get; init; }
 
+    /// <summary>Commands run around the switch to the new version. Null when there are none, and always for previews.</summary>
+    public DeployHooks? Hooks { get; init; }
+
     /// <summary>Set for a pull request preview (ADR 0012): the snapshot then runs under the preview's names (<see cref="Slug"/> is its resource slug).</summary>
     public PreviewSnapshot? Preview { get; init; }
 
@@ -61,6 +65,9 @@ public sealed record DeploymentSnapshot
         }
     }
 }
+
+/// <param name="Service">The compose service the commands run in; null when the project has one service.</param>
+public sealed record DeployHooks(string? PreDeploy, string? PostDeploy, string? Service = null);
 
 public sealed record GitSnapshot(string Url, string Branch, string? CommitPin, Guid? CredentialId);
 
@@ -111,7 +118,39 @@ public sealed record RuntimeSnapshot
 }
 
 /// <summary>An environment variable. Exactly one of <see cref="Value"/> and <see cref="SecretId"/> is set.</summary>
-public sealed record EnvEntry(string Key, string? Value, Guid? SecretId, int? SecretVersion, bool Build, bool Runtime);
+/// <param name="References">
+/// Set when <see cref="Value"/> is a template that mixes text with secret shared variables: what each <c>{{...}}</c> stands for. The composed value
+/// is a secret.
+/// </param>
+public sealed record EnvEntry(string Key, string? Value, Guid? SecretId, int? SecretVersion, bool Build, bool Runtime,
+    IReadOnlyList<VariableReference>? References = null)
+{
+    /// <summary>True when the value the container gets contains a secret.</summary>
+    [JsonIgnore]
+    public bool IsSecret => SecretId is not null || References is not null;
+
+    /// <summary>The secret versions this entry needs.</summary>
+    public IEnumerable<(Guid SecretId, int Version)> SecretKeys()
+    {
+        if (SecretId is { } id) yield return (id, SecretVersion ?? 0);
+        foreach (var r in References ?? [])
+            if (r.SecretId is { } referenced) yield return (referenced, r.SecretVersion ?? 0);
+    }
+
+    /// <summary>The value for the container. <paramref name="secret"/> reads a secret's plaintext.</summary>
+    public EnvVarSpec ToSpec(Func<Guid, int, string> secret)
+    {
+        if (SecretId is { } id) return EnvVarSpec.OfSecret(Key, secret(id, SecretVersion ?? 0));
+        if (References is null) return EnvVarSpec.OfPlain(Key, Value ?? "");
+        var composed = SharedVariableReferences.Expand(Value ?? "", reference =>
+            References.FirstOrDefault(r => r.Token == reference.Token) is not { } r ? reference.Token
+            : r.SecretId is { } referenced ? secret(referenced, r.SecretVersion ?? 0) : r.Plain ?? "");
+        return EnvVarSpec.OfSecret(Key, composed);
+    }
+}
+
+/// <summary>One reference of a composed value: a plain text, or a secret version.</summary>
+public sealed record VariableReference(string Token, string? Plain, Guid? SecretId = null, int? SecretVersion = null);
 
 /// <param name="BindScope">Where a published port listens (ADR 0012); snapshots from before R2 read as Public.</param>
 public sealed record PortEntry(int ContainerPort, PortProtocol Protocol, int? PublishedPort, bool IsHttp, PortBindScope BindScope = PortBindScope.Public);

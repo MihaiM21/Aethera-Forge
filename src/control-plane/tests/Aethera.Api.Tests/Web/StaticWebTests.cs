@@ -298,7 +298,7 @@ public sealed class StaticWebTests : IDisposable
 
         Assert.Equal(
             "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; "
-            + "connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+            + "connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://github.com",
             response.Headers.GetValues("Content-Security-Policy").Single());
         Assert.Equal("nosniff", response.Headers.GetValues("X-Content-Type-Options").Single());
         Assert.Equal("strict-origin-when-cross-origin", response.Headers.GetValues("Referrer-Policy").Single());
@@ -382,8 +382,8 @@ public sealed class StaticWebTests : IDisposable
         var production = StaticWebSite.Candidates(new ConfigurationBuilder().Build(), new Env("Production", "/srv/aethera/src/Aethera.Api"));
         Assert.Equal([Path.Combine(AppContext.BaseDirectory, "wwwroot")], production);
 
-        var development = StaticWebSite.Candidates(new ConfigurationBuilder().Build(), new Env("Development", "/repo/src/control-plane/src/Aethera.Api"));
-        Assert.Equal([Path.Combine(AppContext.BaseDirectory, "wwwroot"), "/repo/src/web/out"], development);
+        var development = StaticWebSite.Candidates(new ConfigurationBuilder().Build(), new Env("Development", Path.GetFullPath("/repo/src/control-plane/src/Aethera.Api")));
+        Assert.Equal([Path.Combine(AppContext.BaseDirectory, "wwwroot"), Path.GetFullPath("/repo/src/web/out")], development);
     }
 
     [Fact]
@@ -391,10 +391,11 @@ public sealed class StaticWebTests : IDisposable
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { [StaticWebSetup.RootKey] = "../site" }).Build();
 
-        Assert.Equal(["/srv/aethera/site"], StaticWebSite.Candidates(configuration, new Env("Development", "/srv/aethera/app")));
-        Assert.Equal(["/var/www"], StaticWebSite.Candidates(
+        var app = Path.GetFullPath("/srv/aethera/app"); // fully qualified on every OS
+        Assert.Equal([Path.GetFullPath("/srv/aethera/site")], StaticWebSite.Candidates(configuration, new Env("Development", app)));
+        Assert.Equal([Path.GetFullPath("/var/www")], StaticWebSite.Candidates(
             new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { [StaticWebSetup.RootKey] = "/var/www" }).Build(),
-            new Env("Production", "/srv/aethera/app")));
+            new Env("Production", app)));
     }
 
     [Fact]

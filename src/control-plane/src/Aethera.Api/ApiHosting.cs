@@ -50,6 +50,7 @@ public static class ApiHosting
     /// </summary>
     public static WebApplication UseAetheraApi(this WebApplication app)
     {
+        app.UseMiddleware<ProxyTrustMiddleware>(); // Aethera's own proxy, recognised by its secret
         app.UseAetheraForwardedHeaders();
         app.UseMiddleware<RequestIdMiddleware>();
         app.UseResponseCompression();
@@ -61,6 +62,7 @@ public static class ApiHosting
         app.UseAuthentication();
         app.UseMiddleware<HubOriginMiddleware>(); // needs the principal; cookie-authenticated /hubs/* requests must come from our own origin
         app.UseAuthorization();
+        app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(30) }); // the web terminal (ADR 0016)
         return app;
     }
 

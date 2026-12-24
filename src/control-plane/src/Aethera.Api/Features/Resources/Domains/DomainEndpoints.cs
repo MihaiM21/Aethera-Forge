@@ -442,7 +442,7 @@ internal static class DomainEndpoints
     /// Checks the options of a domain together with its workload: a compose application's domain names its service (and only those do), a
     /// wildcard host needs a DNS provider of the organization, a redirect serves nothing so it has no auth or prefix stripping.
     /// </summary>
-    private static async Task ValidateOptionsAsync(
+    internal static async Task ValidateOptionsAsync(
         AetheraDbContext db, Guid org, Workload workload, string hostname, string? composeService, string? redirectTo, bool strip, bool hasBasicAuth,
         Guid? dnsProviderId, CancellationToken ct)
     {
@@ -511,7 +511,7 @@ internal static class DomainEndpoints
         return await query.FirstOrDefaultAsync(d => d.Id == id, ct) ?? throw new ApiProblemException(ApiProblems.NotFound("domain", id));
     }
 
-    private static async Task EnsureFreeAsync(AetheraDbContext db, string hostname, string path, Guid? exceptId, CancellationToken ct)
+    internal static async Task EnsureFreeAsync(AetheraDbContext db, string hostname, string path, Guid? exceptId, CancellationToken ct)
     {
         if (await db.Domains.IgnoreQueryFilters().AnyAsync(d => d.DeletedAt == null && d.Hostname == hostname && d.PathPrefix == path && d.Id != exceptId, ct))
             throw new ApiProblemException(ApiProblems.AlreadyExists("domain", $"The domain '{hostname}{(path == "/" ? "" : path)}' is already in use."));

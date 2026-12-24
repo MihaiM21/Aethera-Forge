@@ -4,6 +4,7 @@ using Aethera.Domain;
 using Aethera.Domain.Transport;
 using Aethera.Engine.Deployments;
 using Aethera.Engine.Proxy;
+using Aethera.Infrastructure.GitHub;
 using Aethera.Infrastructure.Jobs;
 using Aethera.Infrastructure.Persistence;
 using Aethera.Infrastructure.Previews;
@@ -211,10 +212,12 @@ public sealed class DeployJobHandler : IJobHandler
             snapshot = preview is not null
                 ? await PreviewDeployments.FreezeAsync(sp, db, clock, deployment, app, preview, context, cancellationToken)
                 : await FreezeAsync(db, clock, deployment, app, rollbackTarget, cancellationToken);
+            await RequireCredentialMayBeUsedAsync(db, snapshot, cancellationToken);
+            await RequireRegistryServesImageAsync(db, snapshot, cancellationToken);
         }
         catch (UnsupportedSourceException ex)
         {
-            deployment.Start("{}", clock.UtcNow);
+            if (deployment.Status != DeploymentStatus.InProgress) deployment.Start("{}", clock.UtcNow);
             deployment.MarkFailed(DeploymentStep.Source, ex.Code, ex.Message, clock.UtcNow);
             await db.SaveChangesAsync(CancellationToken.None);
             if (preview is not null) await PreviewDeployments.RestoreAsync(db, clock, preview, previous, ex.Message, failed: true);
@@ -530,9 +533,7 @@ public sealed class DeployJobHandler : IJobHandler
             Git = new GitSourceSpec(git.Url, git.Branch, git.CommitPin, Depth: git.CommitPin is null ? 1 : 0, Credentials: gitCredential),
             ComposePath = filePath,
             Env = snapshot.Env.Where(e => e.Runtime || e.Build)
-                .Select(e => e.SecretId is { } id
-                    ? EnvVarSpec.OfSecret(e.Key, secrets.GetValueOrDefault((id, e.SecretVersion ?? 0), ""))
-                    : EnvVarSpec.OfPlain(e.Key, e.Value ?? "")).ToList(),
+                .Select(e => e.ToSpec((id, version) => secrets.GetValueOrDefault((id, version), ""))).ToList(),
         };
         var inspection = await ComposeServiceDiscovery.InspectAsync(resolver, deployment.ServerId, project, new CommandOptions
         {
@@ -581,7 +582,8 @@ public sealed class DeployJobHandler : IJobHandler
         else
         {
             // A webhook push deploys the pushed branch at the pushed commit, not the application's configured branch.
-            snapshot = DeploymentSnapshotFactory.ApplyTrigger(DeploymentSnapshotFactory.Create(app), deployment.Trigger, deployment.Ref, deployment.CommitSha);
+            var shared = await SharedVariableSet.LoadAsync(db, app.EnvironmentId, ct);
+            snapshot = DeploymentSnapshotFactory.ApplyTrigger(DeploymentSnapshotFactory.Create(app, shared), deployment.Trigger, deployment.Ref, deployment.CommitSha);
             snapshot = DeploymentSnapshotFactory.ApplyImageTag(snapshot, deployment.ImageTag);
         }
 
@@ -681,9 +683,8 @@ public sealed class DeployJobHandler : IJobHandler
         IServiceProvider sp, DeploymentSnapshot snapshot, JobContext context, CancellationToken ct)
     {
         var result = new Dictionary<(Guid, int), string>();
-        foreach (var e in snapshot.Env.Where(e => e.SecretId is not null))
+        foreach (var key in snapshot.Env.SelectMany(e => e.SecretKeys()))
         {
-            var key = (e.SecretId!.Value, e.SecretVersion ?? 0);
             if (result.ContainsKey(key)) continue;
             result[key] = await ReadSecretAsync(sp, key.Item1, key.Item2 == 0 ? null : key.Item2, context, ct);
         }
@@ -711,6 +712,27 @@ public sealed class DeployJobHandler : IJobHandler
     internal static string RegistryHost(string url) =>
         Uri.TryCreate(url.Contains("://") ? url : "https://" + url, UriKind.Absolute, out var uri) ? uri.Authority : url;
 
+    /// <summary>
+    /// Checked again here (ADR 0006): the frozen URL may be older than the credential's host, or come from a pull request. A credential never
+    /// leaves for another server than its own.
+    /// </summary>
+    private static async Task RequireCredentialMayBeUsedAsync(AetheraDbContext db, DeploymentSnapshot snapshot, CancellationToken ct)
+    {
+        if (snapshot.Git?.CredentialId is not { } id) return;
+        var credential = await db.GitCredentials.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id, ct);
+        if (credential is not null && GitCredentialHost.Refusal(credential.Host, credential.Kind, snapshot.Git.Url) is { } refusal)
+            throw new UnsupportedSourceException("git_credential.host_mismatch", refusal);
+    }
+
+    /// <summary>The same rule for a registry password: it only goes to the registry it belongs to.</summary>
+    private static async Task RequireRegistryServesImageAsync(AetheraDbContext db, DeploymentSnapshot snapshot, CancellationToken ct)
+    {
+        if (snapshot.Image is not { RegistryId: { } id } image) return;
+        var registry = await db.Registries.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id, ct);
+        if (registry is not null && RegistryHosts.Refusal(registry.Url, image.Image) is { } refusal)
+            throw new UnsupportedSourceException("registry.host_mismatch", refusal);
+    }
+
     private static async Task<GitCredentialSpec?> ResolveGitCredentialAsync(IServiceProvider sp, DeploymentSnapshot snapshot, JobContext context, CancellationToken ct)
     {
         if (snapshot.Git?.CredentialId is not { } id) return null;
@@ -718,9 +740,22 @@ public sealed class DeployJobHandler : IJobHandler
         var credential = await db.GitCredentials.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id, ct);
         if (credential is null) return null;
         var secret = await ReadSecretAsync(sp, credential.SecretId, null, context, ct);
-        return credential.Kind == GitCredentialKind.DeployKey
-            ? new GitCredentialSpec(credential.Id.ToString(), SshPrivateKey: new SecretValue(secret))
-            : new GitCredentialSpec(credential.Id.ToString(), credential.Username, new SecretValue(secret));
+        if (credential.Kind != GitCredentialKind.GitHubApp) return GitCredentialSpec.For(credential, secret);
+
+        // The private key stays here: the agent only gets a read-only token for this repository, good for an hour.
+        try
+        {
+            var token = await GitHubAppTokens.ForCloneAsync(sp.GetRequiredService<GitHubAppClient>(), credential, secret, snapshot.Git.Url, ct);
+            if (token is null) return null;
+            context.Secrets.Register(token);
+            return GitCredentialSpec.For(credential, token);
+        }
+        catch (GitHubApiException ex)
+        {
+            throw ex.Retryable
+                ? JobFailedException.Transient("git_credential.github_failed", "GitHub did not give a clone token", ex.Message, "source")
+                : JobFailedException.Permanent("git_credential.github_failed", "GitHub did not give a clone token", ex.Message, "source");
+        }
     }
 
     internal static async Task<string> ReadSecretAsync(IServiceProvider sp, Guid secretId, int? version, JobContext context, CancellationToken ct)

@@ -20,6 +20,9 @@ public sealed record ControlPlaneRoute(string Host, bool Https, string Upstream 
 {
     /// <summary>The network alias of the <c>aethera</c> service on <c>aethera-proxy</c> (<c>deploy/docker-compose.prod.yml</c>).</summary>
     public const string DefaultUpstream = "http://aethera-control-plane:8080";
+
+    /// <summary>SECRET: sent to the control plane with every request so it knows the request came through this proxy.</summary>
+    public string? TrustToken { get; init; }
 }
 
 /// <summary>A DNS provider the proxy can solve ACME DNS-01 challenges with (ADR 0010). Only Cloudflare today.</summary>

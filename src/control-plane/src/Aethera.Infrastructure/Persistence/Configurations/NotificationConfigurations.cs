@@ -28,9 +28,14 @@ internal sealed class NotificationChannelConfiguration : IEntityTypeConfiguratio
     public void Configure(EntityTypeBuilder<NotificationChannel> b)
     {
         b.ToTable("notification_channels", t =>
-            t.HasCheckConstraint("ck_notification_channels_webhook", "kind <> 'webhook' OR (webhook_url IS NOT NULL AND webhook_secret_id IS NOT NULL)"));
+        {
+            t.HasCheckConstraint("ck_notification_channels_webhook", "kind <> 'webhook' OR (webhook_url IS NOT NULL AND webhook_secret_id IS NOT NULL)");
+            t.HasCheckConstraint("ck_notification_channels_chat",
+                "(kind NOT IN ('discord', 'slack', 'telegram') OR webhook_secret_id IS NOT NULL) AND (kind <> 'telegram' OR chat_id IS NOT NULL)");
+        });
         b.Property(x => x.Name).HasMaxLength(200);
         b.Property(x => x.WebhookUrl).HasMaxLength(2000);
+        b.Property(x => x.ChatId).HasMaxLength(64);
         b.HasOne(x => x.Organization).WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<Secret>().WithMany().HasForeignKey(x => x.WebhookSecretId).OnDelete(DeleteBehavior.NoAction);
         b.HasOne<Project>().WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);

@@ -18,7 +18,7 @@ public sealed record CreateChannelRequest
 {
     public string? Name { get; init; }
 
-    /// <summary><c>email</c> or <c>webhook</c>.</summary>
+    /// <summary><c>email</c>, <c>webhook</c>, <c>discord</c>, <c>slack</c> or <c>telegram</c>.</summary>
     public string? Kind { get; init; }
 
     public bool? Enabled { get; init; }
@@ -29,8 +29,16 @@ public sealed record CreateChannelRequest
     /// <summary>Email: extra addresses.</summary>
     public List<string>? EmailRecipients { get; init; }
 
-    /// <summary>Webhook: the https URL that receives a signed JSON POST.</summary>
+    /// <summary>
+    /// Webhook: the https URL that receives a signed JSON POST. Discord and Slack: the incoming webhook URL (stored as a secret, never returned).
+    /// </summary>
     public string? WebhookUrl { get; init; }
+
+    /// <summary>Telegram: the bot token from @BotFather (stored as a secret, never returned).</summary>
+    public string? BotToken { get; init; }
+
+    /// <summary>Telegram: a numeric chat ID or <c>@channelname</c>.</summary>
+    public string? ChatId { get; init; }
 
     /// <summary>Event types to receive (<c>GET /notification-events</c>); default: everything except the success events.</summary>
     public List<string>? Events { get; init; }
@@ -49,6 +57,8 @@ public sealed record UpdateChannelRequest
     [NotClearable] public bool? SendToMembers { get; init; }
     [NotClearable] public List<string>? EmailRecipients { get; init; }
     [NotClearable] public string? WebhookUrl { get; init; }
+    [NotClearable] public string? BotToken { get; init; }
+    [NotClearable] public string? ChatId { get; init; }
     [NotClearable] public List<string>? Events { get; init; }
     public Guid? ProjectId { get; init; }
     public Guid? EnvironmentId { get; init; }
@@ -56,11 +66,12 @@ public sealed record UpdateChannelRequest
 
 /// <summary>
 /// A notification channel. <c>webhookSecret</c> is the HMAC signing secret and is present <b>only</b> in the response that created it (or rotated it):
-/// it cannot be read again, <c>hasWebhookSecret</c> only says one exists.
+/// it cannot be read again, <c>hasWebhookSecret</c> only says one exists. Chat channels never return their URL or token.
 /// </summary>
 public sealed record ChannelResponse(
     Guid Id, string Name, NotificationChannelKind Kind, bool Enabled, bool SendToMembers, IReadOnlyList<string> EmailRecipients, string? WebhookUrl,
-    bool HasWebhookSecret, IReadOnlyList<string> Events, Guid? ProjectId, Guid? EnvironmentId, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, string? WebhookSecret = null);
+    bool HasWebhookSecret, IReadOnlyList<string> Events, Guid? ProjectId, Guid? EnvironmentId, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, string? WebhookSecret = null,
+    string? ChatId = null);
 
 public sealed record ChannelTestResponse(bool Ok, string? Error);
 
@@ -79,6 +90,8 @@ internal static class ChannelRules
         rule.Must(r => r is null || r.Count <= MaxRecipients).WithErrorCode("too_long").WithMessage($"At most {MaxRecipients} addresses.")
             .Must(r => r is null || r.All(a => NotificationRules.IsEmail(a?.Trim()))).WithErrorCode("email").WithMessage("Every recipient must be an email address.");
 
+    public static FluentValidation.Results.ValidationFailure Failure(string property, string message) => new(property, message) { ErrorCode = "pattern" };
+
     public static IRuleBuilderOptions<T, string?> WebhookUrl<T>(IRuleBuilder<T, string?> rule, IOptions<NotificationOptions> options) =>
         rule.MaximumLength(2000).Must(url => WebhookTargetPolicy.Check(url, options.Value.AllowPrivateWebhookTargets) is null).WithErrorCode("pattern")
             .WithMessage((_, url) => WebhookTargetPolicy.Check(url, options.Value.AllowPrivateWebhookTargets) ?? "Invalid URL.");
@@ -92,8 +105,23 @@ public sealed class CreateChannelValidator : AbstractValidator<CreateChannelRequ
         RuleFor(x => x.Kind).NotEmpty().MustBeEnum<CreateChannelRequest, NotificationChannelKind>();
         ChannelRules.Events(RuleFor(x => x.Events));
         ChannelRules.Recipients(RuleFor(x => x.EmailRecipients));
-        RuleFor(x => x.WebhookUrl).NotEmpty().When(x => EnumText.Parse<NotificationChannelKind>(x.Kind) == NotificationChannelKind.Webhook);
-        ChannelRules.WebhookUrl(RuleFor(x => x.WebhookUrl), options).When(x => !string.IsNullOrEmpty(x.WebhookUrl));
+        RuleFor(x => x.WebhookUrl).NotEmpty().When(x => EnumText.Parse<NotificationChannelKind>(x.Kind)
+            is NotificationChannelKind.Webhook or NotificationChannelKind.Discord or NotificationChannelKind.Slack);
+        ChannelRules.WebhookUrl(RuleFor(x => x.WebhookUrl), options)
+            .When(x => !string.IsNullOrEmpty(x.WebhookUrl) && EnumText.Parse<NotificationChannelKind>(x.Kind) == NotificationChannelKind.Webhook);
+        RuleFor(x => x).Custom((x, context) =>
+        {
+            if (EnumText.Parse<NotificationChannelKind>(x.Kind) is not { } kind || !ChatChannelPolicy.IsChat(kind)) return;
+            if (kind == NotificationChannelKind.Telegram)
+            {
+                if (!ChatChannelPolicy.IsBotToken(x.BotToken)) context.AddFailure(ChannelRules.Failure("BotToken", "Paste the bot token from @BotFather."));
+                if (!ChatChannelPolicy.IsChatId(x.ChatId)) context.AddFailure(ChannelRules.Failure("ChatId", "A numeric chat ID or @channelname."));
+            }
+            else if (!string.IsNullOrEmpty(x.WebhookUrl) && ChatChannelPolicy.CheckWebhookUrl(kind, x.WebhookUrl) is { } refusal)
+            {
+                context.AddFailure(ChannelRules.Failure("WebhookUrl", refusal));
+            }
+        });
     }
 }
 
@@ -104,7 +132,11 @@ public sealed class UpdateChannelValidator : AbstractValidator<UpdateChannelRequ
         RuleFor(x => x.Name).NotEmpty().MaximumLength(200).When(x => x.Name is not null);
         ChannelRules.Events(RuleFor(x => x.Events));
         ChannelRules.Recipients(RuleFor(x => x.EmailRecipients));
-        ChannelRules.WebhookUrl(RuleFor(x => x.WebhookUrl), options).When(x => x.WebhookUrl is not null);
+        RuleFor(x => x.WebhookUrl).MaximumLength(2000);
+        RuleFor(x => x.BotToken).Must(ChatChannelPolicy.IsBotToken).WithErrorCode("pattern").WithMessage("Paste the bot token from @BotFather.")
+            .When(x => x.BotToken is not null);
+        RuleFor(x => x.ChatId).Must(ChatChannelPolicy.IsChatId).WithErrorCode("pattern").WithMessage("A numeric chat ID or @channelname.")
+            .When(x => x.ChatId is not null);
     }
 }
 
@@ -172,6 +204,16 @@ internal static class ChannelEndpoints
             channel.WebhookSecretId = secret.Id;
         }
 
+        else if (ChatChannelPolicy.IsChat(kind))
+        {
+            ManagedSecrets.RequireTokenScope(actor);
+            var telegram = kind == NotificationChannelKind.Telegram;
+            var credential = vault.Create(org, SecretName(channel.Id), $"{(telegram ? "Bot token" : "Webhook URL")} of the notification channel '{name}'.",
+                (telegram ? request.BotToken! : request.WebhookUrl!).Trim(), purpose: SecretPurpose.NotificationCredential);
+            channel.WebhookSecretId = credential.Id;
+            channel.ChatId = telegram ? request.ChatId!.Trim() : null;
+        }
+
         db.NotificationChannels.Add(channel);
         await audit.RecordAsync("notification_channel.created", "notification_channel", channel.Id,
             new { name, kind = kind.ToString().ToLowerInvariant(), events = channel.Events.Count }, ct);
@@ -188,7 +230,7 @@ internal static class ChannelEndpoints
 
     private static async Task<Ok<ChannelResponse>> Update(
         Guid id, PatchRequest<UpdateChannelRequest> patch, HttpContext http, AetheraDbContext db, ICurrentActor actor, IAuditLog audit,
-        IOptions<NotificationOptions> options, CancellationToken ct)
+        IOptions<NotificationOptions> options, SecretVault vault, CancellationToken ct)
     {
         var org = actor.Org();
         var channel = await FindAsync(db, org, id, tracking: true, ct);
@@ -210,10 +252,36 @@ internal static class ChannelEndpoints
 
         if (patch.Has("webhookUrl") && body.WebhookUrl is { } url)
         {
-            if (channel.Kind != NotificationChannelKind.Webhook)
-                throw new ApiProblemException(ApiProblems.Validation([FieldError.AtPointer("/webhookUrl", "invalid", "Only webhook channels have a URL.")]));
-            channel.WebhookUrl = url.Trim();
+            if (channel.Kind == NotificationChannelKind.Webhook)
+            {
+                if (WebhookTargetPolicy.Check(url, options.Value.AllowPrivateWebhookTargets) is { } refusal) throw Invalid("/webhookUrl", refusal);
+                channel.WebhookUrl = url.Trim();
+            }
+            else if (channel.Kind is NotificationChannelKind.Discord or NotificationChannelKind.Slack)
+            {
+                if (ChatChannelPolicy.CheckWebhookUrl(channel.Kind, url) is { } refusal) throw Invalid("/webhookUrl", refusal);
+                await ReplaceCredentialAsync(db, actor, vault, channel, url.Trim(), ct);
+            }
+            else
+            {
+                throw Invalid("/webhookUrl", "This channel has no URL.");
+            }
+
             changed.Add("webhookUrl");
+        }
+
+        if (patch.Has("botToken") && body.BotToken is { } token)
+        {
+            if (channel.Kind != NotificationChannelKind.Telegram) throw Invalid("/botToken", "Only Telegram channels have a bot token.");
+            await ReplaceCredentialAsync(db, actor, vault, channel, token.Trim(), ct);
+            changed.Add("botToken");
+        }
+
+        if (patch.Has("chatId") && body.ChatId is { } chatId)
+        {
+            if (channel.Kind != NotificationChannelKind.Telegram) throw Invalid("/chatId", "Only Telegram channels have a chat ID.");
+            channel.ChatId = chatId.Trim();
+            changed.Add("chatId");
         }
 
         if (patch.Has("projectId") || patch.Has("environmentId"))
@@ -296,6 +364,16 @@ internal static class ChannelEndpoints
         return await query.FirstOrDefaultAsync(c => c.Id == id, ct) ?? throw new ApiProblemException(ApiProblems.NotFound("notification_channel", id));
     }
 
+    private static ApiProblemException Invalid(string pointer, string message) =>
+        new(ApiProblems.Validation([FieldError.AtPointer(pointer, "invalid", message)]));
+
+    private static async Task ReplaceCredentialAsync(
+        AetheraDbContext db, ICurrentActor actor, SecretVault vault, NotificationChannel channel, string value, CancellationToken ct)
+    {
+        ManagedSecrets.RequireTokenScope(actor);
+        vault.AddVersion(await db.Secrets.FirstAsync(s => s.Id == channel.WebhookSecretId, ct), value);
+    }
+
     private static async Task EnsureNameFreeAsync(AetheraDbContext db, Guid org, string name, Guid? exceptId, CancellationToken ct)
     {
         if (await db.NotificationChannels.AnyAsync(c => c.OrganizationId == org && c.Name == name && c.Id != exceptId, ct))
@@ -328,5 +406,5 @@ internal static class ChannelEndpoints
 
     internal static ChannelResponse ToResponse(NotificationChannel c, string? secret = null) => new(
         c.Id, c.Name, c.Kind, c.Enabled, c.SendToMembers, c.EmailRecipients, c.WebhookUrl, c.WebhookSecretId is not null, c.Events, c.ProjectId, c.EnvironmentId,
-        c.CreatedAt, c.UpdatedAt, secret);
+        c.CreatedAt, c.UpdatedAt, secret, c.ChatId);
 }

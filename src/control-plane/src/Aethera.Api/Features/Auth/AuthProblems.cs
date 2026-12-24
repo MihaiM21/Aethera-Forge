@@ -8,6 +8,7 @@ public static class AuthProblemCodes
     public const string InvalidCredentials = "auth.invalid_credentials";
     public const string LockedOut = "auth.locked_out";
     public const string SetupCompleted = "auth.setup_completed";
+    public const string SetupTokenInvalid = "auth.setup_token_invalid";
     public const string CsrfInvalid = "auth.csrf_invalid";
     public const string TokenExpired = "auth.token_expired";
     public const string TokenRevoked = "auth.token_revoked";
@@ -26,6 +27,11 @@ public static class AuthProblemCodes
 /// <summary>Factories for the auth-specific error responses.</summary>
 public static class AuthProblems
 {
+    /// <summary>403: first-run setup without the installer's token.</summary>
+    public static ApiProblem SetupTokenInvalid() =>
+        new(StatusCodes.Status403Forbidden, AuthProblemCodes.SetupTokenInvalid,
+            "The setup token is missing or wrong. The installer printed it; it is AETHERA_SETUP_TOKEN in the installation's .env file.", "Setup token required");
+
     /// <summary>401: identical for an unknown email and a wrong password.</summary>
     public static ApiProblem InvalidCredentials() =>
         new ApiProblem(StatusCodes.Status401Unauthorized, AuthProblemCodes.InvalidCredentials,

@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Aethera.Api.Features.Resources;
 using Aethera.Api.Features.Resources.Secrets;
 using Aethera.Api.Http;
@@ -26,7 +27,7 @@ public sealed record WebhookResultDto(WebhookOutcome Outcome, string? Detail, Gu
 internal static class WebhookEndpoints
 {
     /// <summary>Largest webhook body read (providers send a few KiB; this bounds memory for unauthenticated requests).</summary>
-    private const int MaxBodyBytes = 1 << 20;
+    internal const int MaxBodyBytes = 1 << 20;
 
     public static void MapManagement(IEndpointRouteBuilder api)
     {
@@ -40,7 +41,9 @@ internal static class WebhookEndpoints
     /// <summary>The public receiver. Anonymous by design: every request is authenticated by the provider's signature or token.</summary>
     public static void MapReceiver(IEndpointRouteBuilder app) =>
         app.MapPost("/webhooks/git/{endpointId:guid}", Receive).WithName("receiveGitWebhook").WithTags("Webhooks").AllowAnonymous()
-            .ExcludeFromDescription().DisableAntiforgery();
+            .AddEndpointFilter<WebhookRateLimitFilter>().ExcludeFromDescription().DisableAntiforgery();
+
+    private static readonly TimeSpan ReplayWindow = TimeSpan.FromHours(24);
 
     // ---- management -----------------------------------------------------------------------------------------------------------------
 
@@ -68,7 +71,7 @@ internal static class WebhookEndpoints
         var endpoint = await db.WebhookEndpoints.Include(e => e.Secret).FirstOrDefaultAsync(e => e.WorkloadId == id, ct);
         if (endpoint is null)
         {
-            var secret = vault.Create(org, $"webhook:{app.Slug}", "Git webhook secret", secretValue, workloadId: app.Id, purpose: SecretPurpose.GitCredential);
+            var secret = vault.Create(org, $"webhook:{app.Slug}", "Git webhook secret", secretValue, workloadId: app.Id, purpose: SecretPurpose.WebhookSecret);
             endpoint = new WebhookEndpoint { WorkloadId = id, Provider = request.Provider, SecretId = secret.Id, BranchFilter = request.BranchFilter };
             db.WebhookEndpoints.Add(endpoint);
         }
@@ -119,17 +122,7 @@ internal static class WebhookEndpoints
         ILoggerFactory loggers, CancellationToken ct)
     {
         var log = loggers.CreateLogger("Aethera.Webhooks");
-        if (request.ContentLength is > MaxBodyBytes) return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
-
-        using var buffer = new MemoryStream();
-        var chunk = new byte[16 * 1024];
-        int read;
-        while ((read = await request.Body.ReadAsync(chunk, ct)) > 0)
-        {
-            if (buffer.Length + read > MaxBodyBytes) return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
-            buffer.Write(chunk, 0, read);
-        }
-        var body = buffer.ToArray();
+        if (await ReadBodyAsync(request, ct) is not { } body) return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
 
         // The same answer for "no such endpoint", "disabled" and "bad signature": the endpoint id is not a secret, the signature is.
         var endpoint = await db.WebhookEndpoints.Include(e => e.Secret).FirstOrDefaultAsync(e => e.Id == endpointId && e.Enabled, ct);
@@ -147,6 +140,15 @@ internal static class WebhookEndpoints
         var evt = provider.Parse(headers, body);
         if (evt is null) return Results.BadRequest(new WebhookResultDto(WebhookOutcome.Rejected, "The payload was not understood.", null));
 
+        var result = await ProcessAsync(endpoint, evt, body, db, deployments, previews, clock, ct);
+        return result.Outcome == WebhookOutcome.Accepted ? Results.Accepted(null, result) : Results.Ok(result);
+    }
+
+    /// <summary>A delivery whose signature was verified: replay check, filters, deploy or preview, and the delivery row. Saves.</summary>
+    internal static async Task<WebhookResultDto> ProcessAsync(
+        WebhookEndpoint endpoint, WebhookEvent evt, byte[] body, AetheraDbContext db, DeploymentService deployments, PreviewService previews, IClock clock,
+        CancellationToken ct)
+    {
         endpoint.LastDeliveryAt = clock.UtcNow;
         var delivery = new WebhookDelivery
         {
@@ -154,8 +156,12 @@ internal static class WebhookEndpoints
             Ref = Trim(evt.Ref ?? (evt.PullRequest is { } pull ? $"pull/{pull.Number}" : null), 255), CommitSha = Trim(evt.CommitSha, 64), SignatureValid = true,
             ReceivedAt = clock.UtcNow, Outcome = WebhookOutcome.Accepted,
         };
-        if (await db.WebhookDeliveries.AnyAsync(d => d.EndpointId == endpoint.Id && d.DeliveryId == delivery.DeliveryId, ct))
-            return Results.Ok(new WebhookResultDto(WebhookOutcome.Duplicate, "This delivery was already processed.", null));
+        // The delivery id is not covered by the signature, so a captured payload is also recognised by its body for a day.
+        var bodyHash = Convert.ToHexStringLower(SHA256.HashData(body));
+        var since = clock.UtcNow - ReplayWindow;
+        if (await db.WebhookDeliveries.AnyAsync(d => d.EndpointId == endpoint.Id
+                && (d.DeliveryId == delivery.DeliveryId || (d.BodyHash == bodyHash && d.ReceivedAt > since)), ct))
+            return new WebhookResultDto(WebhookOutcome.Duplicate, "This delivery was already processed.", null);
 
         var app = await db.Applications.Include(a => a.GitSource).FirstOrDefaultAsync(a => a.Id == endpoint.WorkloadId, ct);
         var (outcome, detail) = evt.PullRequest is null ? Decide(evt, endpoint, app) : (WebhookOutcome.Ignored, (string?)null);
@@ -179,7 +185,7 @@ internal static class WebhookEndpoints
         db.WebhookDeliveries.Add(new WebhookDelivery
         {
             EndpointId = delivery.EndpointId, DeliveryId = delivery.DeliveryId, EventType = delivery.EventType, Ref = delivery.Ref, CommitSha = delivery.CommitSha,
-            SignatureValid = true, ReceivedAt = delivery.ReceivedAt, Outcome = outcome, Detail = detail, JobId = jobId, DeploymentId = deployment?.Id,
+            SignatureValid = true, BodyHash = bodyHash, ReceivedAt = delivery.ReceivedAt, Outcome = outcome, Detail = detail, JobId = jobId, DeploymentId = deployment?.Id,
         });
         try
         {
@@ -188,11 +194,25 @@ internal static class WebhookEndpoints
         catch (DbUpdateException)
         {
             // A concurrent redelivery of the same id won the unique index; treat this one as the duplicate it is.
-            return Results.Ok(new WebhookResultDto(WebhookOutcome.Duplicate, "This delivery was already processed.", null));
+            return new WebhookResultDto(WebhookOutcome.Duplicate, "This delivery was already processed.", null);
         }
-        return outcome == WebhookOutcome.Accepted
-            ? Results.Accepted(null, new WebhookResultDto(outcome, detail, deployment?.Id))
-            : Results.Ok(new WebhookResultDto(outcome, detail, null));
+        return new WebhookResultDto(outcome, detail, outcome == WebhookOutcome.Accepted ? deployment?.Id : null);
+    }
+
+    /// <summary>The raw body, or null when it is larger than <see cref="MaxBodyBytes"/>.</summary>
+    internal static async Task<byte[]?> ReadBodyAsync(HttpRequest request, CancellationToken ct)
+    {
+        if (request.ContentLength is > MaxBodyBytes) return null;
+        using var buffer = new MemoryStream();
+        var chunk = new byte[16 * 1024];
+        int read;
+        while ((read = await request.Body.ReadAsync(chunk, ct)) > 0)
+        {
+            if (buffer.Length + read > MaxBodyBytes) return null;
+            buffer.Write(chunk, 0, read);
+        }
+
+        return buffer.ToArray();
     }
 
     private static (WebhookOutcome, string?) Decide(WebhookEvent evt, WebhookEndpoint endpoint, Application? app)
@@ -204,6 +224,8 @@ internal static class WebhookEndpoints
         if (!BranchMatcher.Matches(endpoint.BranchFilter, git.Branch, evt.Branch)) return (WebhookOutcome.Ignored, $"Branch '{evt.Branch}' does not match the filter.");
         if (!git.AutoDeploy) return (WebhookOutcome.Ignored, "Auto-deploy is turned off for this application.");
         if (git.CommitPin is not null) return (WebhookOutcome.Ignored, "The application is pinned to a commit.");
+        if (evt.ChangedPaths is { } changed && !WatchPathMatcher.Matches(WatchPathMatcher.Parse(app.WatchPaths), changed))
+            return (WebhookOutcome.Ignored, "No changed file matches the watch paths.");
         return (WebhookOutcome.Accepted, null);
     }
 

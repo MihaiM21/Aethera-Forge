@@ -27,6 +27,7 @@ public sealed class LowDowntimeStrategy : IDeploymentStrategy
         // A distinct name per deployment lets old and new coexist; the rollback target keeps its own name too.
         var newName = $"{plan.Container.Name}-{d.Number}";
         d.BeginStep(DeploymentStep.Container, run.Clock.UtcNow);
+        await run.RunPreDeployAsync(plan.PreviousContainer, ct);
         var created = await run.ExecuteAsync<ContainerCreateCommand, ContainerCreated>(
             new ContainerCreateCommand(plan.Container with { Image = run.Image, Name = newName }, Start: true, ReplaceExisting: true),
             "container.create", DeploymentStep.Container, FailureCodes.ContainerFailed, ct);
@@ -38,6 +39,7 @@ public sealed class LowDowntimeStrategy : IDeploymentStrategy
         try
         {
             await run.HealthCheckAsync(newName, ct);
+            await run.RunPostDeployAsync(created.ContainerId, ct);
         }
         catch
         {

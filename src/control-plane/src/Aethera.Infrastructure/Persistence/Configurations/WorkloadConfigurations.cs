@@ -71,11 +71,17 @@ internal sealed class ApplicationConfiguration : IEntityTypeConfiguration<Applic
         b.HasOne(x => x.BuildServer).WithMany().HasForeignKey(x => x.BuildServerId).OnDelete(DeleteBehavior.SetNull);
         b.HasIndex(x => x.BuildServerId);
 
+        b.Property(x => x.PreDeployCommand).HasMaxLength(4000);
+        b.Property(x => x.PostDeployCommand).HasMaxLength(4000);
+        b.Property(x => x.HookService).HasMaxLength(128);
+        b.Property(x => x.WatchPaths).HasMaxLength(11000);
+
         // Columns of the workload row (ADR 0012), null on service rows.
         b.ComplexProperty(x => x.Previews, p =>
         {
             p.Property(x => x.Enabled).HasColumnName("previews_enabled");
             p.Property(x => x.AllowForks).HasColumnName("preview_allow_forks");
+            p.Property(x => x.ShareProduction).HasColumnName("preview_share_production");
             p.Property(x => x.ServerId).HasColumnName("preview_server_id");
             p.Property(x => x.MaxActive).HasColumnName("preview_max_active");
         });
@@ -177,6 +183,22 @@ internal sealed class EnvironmentVariableConfiguration : IEntityTypeConfiguratio
     }
 }
 
+internal sealed class SharedVariableConfiguration : IEntityTypeConfiguration<SharedVariable>
+{
+    public void Configure(EntityTypeBuilder<SharedVariable> b)
+    {
+        b.ToTable("shared_variables", t => t.HasCheckConstraint("ck_shared_variables_value_or_secret", "num_nonnulls(value, secret_id) = 1"));
+        b.Property(x => x.Key).HasMaxLength(255);
+        b.HasOne(x => x.Project).WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);
+        b.HasOne(x => x.Environment).WithMany().HasForeignKey(x => x.EnvironmentId).OnDelete(DeleteBehavior.Cascade);
+        b.HasOne(x => x.Secret).WithMany().HasForeignKey(x => x.SecretId).OnDelete(DeleteBehavior.NoAction);
+        // Unique per scope: a project variable and an environment variable may share a name.
+        b.HasIndex(x => new { x.ProjectId, x.Key }, "ix_shared_variables_project_key").IsUnique().HasFilter("environment_id IS NULL");
+        b.HasIndex(x => new { x.EnvironmentId, x.Key }, "ix_shared_variables_environment_key").IsUnique().HasFilter("environment_id IS NOT NULL");
+        b.HasIndex(x => x.SecretId);
+    }
+}
+
 internal sealed class VolumeConfiguration : IEntityTypeConfiguration<Volume>
 {
     public void Configure(EntityTypeBuilder<Volume> b)
@@ -267,9 +289,15 @@ internal sealed class GitCredentialConfiguration : IEntityTypeConfiguration<GitC
 {
     public void Configure(EntityTypeBuilder<GitCredential> b)
     {
-        b.ToTable("git_credentials");
+        b.ToTable("git_credentials", t => t.HasCheckConstraint("ck_git_credentials_github_app",
+            "kind <> 'gitHubApp' OR (git_hub_app_id IS NOT NULL AND webhook_secret_id IS NOT NULL)"));
         b.Property(x => x.Name).HasMaxLength(200);
         b.Property(x => x.Username).HasMaxLength(200);
+        b.Property(x => x.Host).HasMaxLength(270);
+        b.Property(x => x.GitHubAppSlug).HasMaxLength(100);
+        b.Property(x => x.GitHubAccount).HasMaxLength(100);
+        b.HasOne(x => x.WebhookSecret).WithMany().HasForeignKey(x => x.WebhookSecretId).OnDelete(DeleteBehavior.NoAction);
+        b.HasIndex(x => x.WebhookSecretId);
         b.HasOne(x => x.Organization).WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne(x => x.Secret).WithMany().HasForeignKey(x => x.SecretId).OnDelete(DeleteBehavior.NoAction);
         b.HasIndex(x => new { x.OrganizationId, x.Name }).IsUnique().HasFilter("deleted_at IS NULL");
@@ -303,6 +331,8 @@ internal sealed class WebhookDeliveryConfiguration : IEntityTypeConfiguration<We
         b.HasOne(x => x.Endpoint).WithMany().HasForeignKey(x => x.EndpointId).OnDelete(DeleteBehavior.Cascade);
         // The provider's delivery id is the idempotency key of the delivery.
         b.HasIndex(x => new { x.EndpointId, x.DeliveryId }).IsUnique();
+        b.Property(x => x.BodyHash).HasMaxLength(64);
+        b.HasIndex(x => new { x.EndpointId, x.BodyHash });
         b.HasIndex(x => new { x.EndpointId, x.ReceivedAt }).IsDescending(false, true);
     }
 }

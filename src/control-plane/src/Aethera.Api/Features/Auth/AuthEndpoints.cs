@@ -12,7 +12,11 @@ internal static class AuthEndpoints
     {
         var auth = api.MapGroup("/auth").WithTags("Auth").AddEndpointFilter<NoStoreFilter>();
 
-        auth.MapGet("/setup", async (AuthService service, CancellationToken ct) => new SetupStatusResponse(await service.IsSetupRequiredAsync(ct)))
+        auth.MapGet("/setup", async (AuthService service, CancellationToken ct) =>
+            {
+                var required = await service.IsSetupRequiredAsync(ct);
+                return new SetupStatusResponse(required, required && service.SetupToken is not null);
+            })
             .WithName("getSetupStatus")
             .WithSummary("Is first-run setup still open?")
             .WithDescription("True only while no user exists. The UI uses it to decide between the setup form and the login form.")
@@ -32,7 +36,9 @@ internal static class AuthEndpoints
             .AllowAnonymous()
             .Validate<SetupRequest>()
             .Produces<MeResponse>(StatusCodes.Status201Created)
-            .ProducesProblems((StatusCodes.Status409Conflict, "Setup already completed (auth.setup_completed)."));
+            .ProducesProblems(
+                (StatusCodes.Status403Forbidden, "The installation has a setup token and the request's does not match (auth.setup_token_invalid)."),
+                (StatusCodes.Status409Conflict, "Setup already completed (auth.setup_completed)."));
 
         auth.MapPost("/login", async (LoginRequest body, AuthService service, HttpContext http, CancellationToken ct) =>
                 Results.Ok(await service.LoginAsync(body, http, ct)))

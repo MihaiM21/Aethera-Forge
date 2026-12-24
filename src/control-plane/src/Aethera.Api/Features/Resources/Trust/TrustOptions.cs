@@ -110,6 +110,7 @@ public static class TrustProblems
     public const string PortReserved = "port.reserved";
     public const string ComposeOptionRequiresAdmin = "compose.option_requires_admin";
     public const string ComposeInvalid = "compose.invalid";
+    public const string ComposeLabelManaged = "compose.label_managed";
 
     public static ApiProblem HostPathNeedsAdmin(string pointer) =>
         With(StatusCodes.Status403Forbidden, HostPathRequiresAdmin,
@@ -141,6 +142,13 @@ public static class TrustProblems
             "The compose file uses options that are root-equivalent on the server and need the Administrator role: "
             + string.Join("; ", findings.Take(10).Select(f => $"{f.Pointer} ({f.Reason})")) + (findings.Count > 10 ? "; ..." : "") + ".",
             [FieldError.AtPointer(field, ComposeOptionRequiresAdmin, "Uses options that need the Administrator role.")])
+            .WithExtension("pointers", findings.Select(f => f.Pointer).ToList());
+
+    public static ApiProblem ComposeManagedLabels(string field, IReadOnlyList<ComposeFinding> findings) =>
+        With(StatusCodes.Status422UnprocessableEntity, ComposeLabelManaged,
+            "The compose file sets labels that Aethera manages (traefik.*, aethera.*). Remove them; to route traffic, give the service a domain: "
+            + string.Join("; ", findings.Take(10).Select(f => f.Pointer)) + (findings.Count > 10 ? "; ..." : "") + ".",
+            [FieldError.AtPointer(field, ComposeLabelManaged, "Sets labels that Aethera manages.")])
             .WithExtension("pointers", findings.Select(f => f.Pointer).ToList());
 
     public static ApiProblem ComposeHostPathDenied(string field, IReadOnlyList<ComposeFinding> findings) =>

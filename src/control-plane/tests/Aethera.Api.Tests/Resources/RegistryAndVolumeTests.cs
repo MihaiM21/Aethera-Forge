@@ -103,11 +103,17 @@ public sealed class RegistryTests(ResourcesFixture fixture)
         var tenant = await fixture.NewTenantAsync();
         var (serverId, envId, _, _) = await tenant.CreateStackAsync();
         var registry = await tenant.Admin.CreateAsync("/api/v1/registries", new { name = "Private", url = "registry.example.com" });
+        // The registry's password would go to whatever host the image names, so the two must agree.
+        await (await tenant.Developer.PostAsync("/api/v1/applications", new
+        {
+            name = "thief", environmentId = envId, serverId, sourceKind = "dockerImage", image = new { image = "evil.example/app", registryId = registry.Id() },
+        })).AssertProblemAsync(422, "validation.failed");
         var app = await tenant.Developer.CreateAsync("/api/v1/applications", new
         {
-            name = "puller", environmentId = envId, serverId, sourceKind = "dockerImage", image = new { image = "acme/app", registryId = registry.Id() },
+            name = "puller", environmentId = envId, serverId, sourceKind = "dockerImage", image = new { image = "registry.example.com/acme/app", registryId = registry.Id() },
         });
         Assert.Equal(registry.Id(), app["image"]!["registryId"]!.GetValue<string>());
+        await (await tenant.Developer.PatchAsync($"/api/v1/applications/{app.Id()}", new { image = new { image = "evil.example/app" } })).AssertProblemAsync(422, "validation.failed");
 
         await (await tenant.Admin.DeleteAsync($"/api/v1/registries/{registry.Id()}?confirm=Private")).AssertProblemAsync(409, "registry.in_use");
         var slug = app["slug"]!.GetValue<string>();

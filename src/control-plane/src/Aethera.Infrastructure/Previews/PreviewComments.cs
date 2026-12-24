@@ -118,18 +118,31 @@ public static class PreviewComments
         if (git?.GitCredentialId is not { } credentialId) return; // a public repository or a deploy key: there is no token to comment with
 
         var credential = await db.GitCredentials.AsNoTracking().FirstOrDefaultAsync(c => c.Id == credentialId, CancellationToken.None);
-        if (credential is not { Kind: GitCredentialKind.Token }) return;
+        if (credential is not { Kind: GitCredentialKind.Token or GitCredentialKind.GitHubApp }) return;
         var commenter = sp.GetServices<IPullRequestCommenter>().FirstOrDefault(c => c.Supports(preview.Provider));
         if (commenter is null) return;
+        if (GitCredentialHost.Refusal(credential.Host, credential.Kind, git.RepositoryUrl) is { } refusal)
+        {
+            await StoreAsync(db, previewId, preview.ProviderCommentId, refusal);
+            return;
+        }
 
         string token;
         try
         {
             token = await sp.GetRequiredService<BackupSecretReader>().ReadAsync(credential.SecretId, null, CancellationToken.None);
+            if (credential.Kind == GitCredentialKind.GitHubApp)
+                token = await GitHub.GitHubAppTokens.ForCommentAsync(
+                    sp.GetRequiredService<GitHub.GitHubAppClient>(), credential, token, git.RepositoryUrl, CancellationToken.None);
         }
         catch (Exception ex) when (ex is BackupFailure)
         {
             await StoreAsync(db, previewId, preview.ProviderCommentId, "The git credential could not be read.");
+            return;
+        }
+        catch (GitHub.GitHubApiException ex)
+        {
+            await StoreAsync(db, previewId, preview.ProviderCommentId, ex.Message);
             return;
         }
 

@@ -261,13 +261,14 @@ internal static class SecretEndpoints
             throw new ApiProblemException(ApiProblems.AlreadyExists("secret", $"A secret named '{name}' already exists in this scope."));
     }
 
-    private sealed record References(int EnvVars, int Registries, int Servers, int GitCredentials, int Webhooks)
+    private sealed record References(int EnvVars, int SharedVariables, int Registries, int Servers, int GitCredentials, int Webhooks)
     {
-        public int Total => EnvVars + Registries + Servers + GitCredentials + Webhooks;
+        public int Total => EnvVars + SharedVariables + Registries + Servers + GitCredentials + Webhooks;
 
         public string Describe() => string.Join(", ", new[]
         {
             EnvVars > 0 ? $"{EnvVars} environment variable(s)" : null,
+            SharedVariables > 0 ? $"{SharedVariables} shared variable(s)" : null,
             Registries > 0 ? $"{Registries} registry(ies)" : null,
             Servers > 0 ? $"{Servers} server(s)" : null,
             GitCredentials > 0 ? $"{GitCredentials} git credential(s)" : null,
@@ -277,8 +278,10 @@ internal static class SecretEndpoints
 
     private static async Task<References> CountReferencesAsync(AetheraDbContext db, Guid secretId, CancellationToken ct) => new(
         await db.EnvironmentVariables.CountAsync(v => v.SecretId == secretId && v.Workload.DeletedAt == null, ct),
+        await db.SharedVariables.CountAsync(v => v.SecretId == secretId && v.Project.DeletedAt == null
+            && (v.EnvironmentId == null || v.Environment!.DeletedAt == null), ct),
         await db.Registries.CountAsync(r => r.PasswordSecretId == secretId, ct),
         await db.Servers.CountAsync(s => s.SshCredentialSecretId == secretId, ct),
-        await db.GitCredentials.CountAsync(c => c.SecretId == secretId, ct),
+        await db.GitCredentials.CountAsync(c => (c.SecretId == secretId || c.WebhookSecretId == secretId), ct),
         await db.WebhookEndpoints.CountAsync(w => w.SecretId == secretId && w.Workload.DeletedAt == null, ct));
 }

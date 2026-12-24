@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using Aethera.Domain;
 using Aethera.Domain.Transport;
 using Aethera.Infrastructure.Jobs;
 using Aethera.Infrastructure.Ssh.Client;
@@ -135,6 +136,11 @@ public sealed class SshCommandRunner(
         await Ok(plan.Create, ct, CommandErrorCode.Internal, stream: true);
         try
         {
+            // The image's own labels must not steer the reverse proxy (ADR 0006); the container is removed below.
+            var image = DockerJson.Array(await Ok(DockerCommands.ImageInspect([c.Spec.Image]), ct)).FirstOrDefault();
+            if (image.ValueKind == JsonValueKind.Object && RoutingLabels.Foreign(DockerJson.Image(image).Labels, c.Spec.Labels) is { Count: > 0 } foreign)
+                throw new SshCommandFailure(CommandErrorCode.PolicyViolation,
+                    $"The image sets reverse proxy labels ({string.Join(", ", foreign)}), which Aethera manages: remove them from the image and add a domain instead.");
             foreach (var connect in plan.ConnectNetworks) await Ok(connect, ct);
             if (plan.Start is { } start) await Ok(start, ct);
         }

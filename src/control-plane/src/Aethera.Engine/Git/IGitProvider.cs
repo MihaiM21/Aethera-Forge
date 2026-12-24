@@ -8,7 +8,7 @@ namespace Aethera.Engine.Git;
 /// <summary>What a verified webhook delivery says (provider-neutral). <see cref="PullRequest"/> is set for pull/merge request events (ADR 0012).</summary>
 public sealed record WebhookEvent(
     string EventType, string DeliveryId, bool IsPush, string? Ref, string? Branch, string? CommitSha, string? CommitMessage,
-    string? CommitAuthor, bool BranchDeleted, PullRequestEvent? PullRequest = null);
+    string? CommitAuthor, bool BranchDeleted, PullRequestEvent? PullRequest = null, IReadOnlyList<string>? ChangedPaths = null);
 
 /// <summary>What happened to a pull request (GitHub) or merge request (GitLab).</summary>
 public enum PullRequestAction
@@ -88,6 +88,35 @@ internal static class GitProviderSupport
 
     public static bool IsZeroSha(string? sha) => sha is not null && sha.Length > 0 && sha.All(c => c == '0');
 
+    /// <summary>
+    /// The files a push changed, or null when the payload cannot say for certain (no commits listed, a truncated list, a force push, a new
+    /// branch): the caller then deploys.
+    /// </summary>
+    /// <param name="limit">The most commits the provider lists in one delivery.</param>
+    public static IReadOnlyList<string>? ChangedPaths(JsonElement root, int limit)
+    {
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("commits", out var commits) || commits.ValueKind != JsonValueKind.Array) return null;
+        var listed = commits.GetArrayLength();
+        if (listed == 0 || listed >= limit || Long(root, "total_commits_count") > listed) return null;
+        if (True(root, "forced") || True(root, "created") || IsZeroSha(Str(root, "before"))) return null;
+
+        var paths = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var commit in commits.EnumerateArray())
+        {
+            if (commit.ValueKind != JsonValueKind.Object) return null;
+            foreach (var list in (string[])["added", "modified", "removed"])
+            {
+                if (!commit.TryGetProperty(list, out var files) || files.ValueKind != JsonValueKind.Array) return null;
+                foreach (var file in files.EnumerateArray())
+                    if (file.ValueKind == JsonValueKind.String) paths.Add(file.GetString()!);
+            }
+        }
+
+        return [.. paths];
+
+        static bool True(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
+    }
+
     public static JsonDocument? TryParse(ReadOnlySpan<byte> body)
     {
         try
@@ -130,7 +159,7 @@ public sealed class GitHubProvider : IGitProvider
         var deleted = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("deleted", out var d) && d.ValueKind == JsonValueKind.True;
         return new(type, delivery, true, gitRef, GitProviderSupport.BranchOf(gitRef), sha,
             GitProviderSupport.Str(root, "head_commit", "message"), GitProviderSupport.Str(root, "head_commit", "author", "name"),
-            deleted || GitProviderSupport.IsZeroSha(sha));
+            deleted || GitProviderSupport.IsZeroSha(sha), ChangedPaths: GitProviderSupport.ChangedPaths(root, limit: 2048));
     }
 
     /// <summary>
@@ -201,7 +230,7 @@ public sealed class GitLabProvider : IGitProvider
         }
         var after = GitProviderSupport.Str(root, "after");
         return new(type, delivery, true, gitRef, GitProviderSupport.BranchOf(gitRef), sha, message, author,
-            GitProviderSupport.IsZeroSha(after) || GitProviderSupport.IsZeroSha(sha) && sha is not null);
+            GitProviderSupport.IsZeroSha(after) || GitProviderSupport.IsZeroSha(sha) && sha is not null, ChangedPaths: GitProviderSupport.ChangedPaths(root, limit: 20));
     }
 
     /// <summary>
@@ -283,5 +312,38 @@ public static class BranchMatcher
     {
         var rx = "^" + System.Text.RegularExpressions.Regex.Escape(pattern).Replace(@"\*\*", "\u0001").Replace(@"\*", "[^/]*").Replace("\u0001", ".*") + "$";
         return System.Text.RegularExpressions.Regex.IsMatch(input, rx, System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromMilliseconds(100));
+    }
+}
+
+/// <summary>
+/// The watch paths of an application (Coolify's syntax): one glob per line, <c>*</c> within a directory, <c>**</c> across them, a name
+/// without wildcards matching the file or everything under it, <c>!</c> excluding. The last pattern that matches a file decides.
+/// </summary>
+public static class WatchPathMatcher
+{
+    public static IReadOnlyList<string> Parse(string? patterns) =>
+        patterns?.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries) ?? [];
+
+    /// <summary>True when there are no patterns, or one of the changed files is watched.</summary>
+    public static bool Matches(IReadOnlyList<string> patterns, IReadOnlyList<string> changedPaths)
+    {
+        if (patterns.Count == 0) return true;
+        var rules = patterns.Select(p => p.StartsWith('!') ? (Watch: false, Regex: ToRegex(p[1..])) : (Watch: true, Regex: ToRegex(p))).ToList();
+        var byDefault = rules.All(r => !r.Watch); // only exclusions: everything else is watched
+        return changedPaths.Any(path =>
+        {
+            var watched = byDefault;
+            foreach (var (watch, regex) in rules)
+                if (regex.IsMatch(path)) watched = watch;
+            return watched;
+        });
+    }
+
+    private static System.Text.RegularExpressions.Regex ToRegex(string pattern)
+    {
+        var glob = System.Text.RegularExpressions.Regex.Escape(pattern.Trim().TrimStart('/').TrimEnd('/'))
+            .Replace(@"\*\*/", "\u0001").Replace(@"\*\*", "\u0002").Replace(@"\*", "[^/]*").Replace(@"\?", "[^/]")
+            .Replace("\u0001", "(?:.*/)?").Replace("\u0002", ".*");
+        return new("^" + glob + "(?:/.*)?$", System.Text.RegularExpressions.RegexOptions.NonBacktracking);
     }
 }

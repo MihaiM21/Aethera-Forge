@@ -152,6 +152,37 @@ public sealed class EnvVarTests(ResourcesFixture fixture)
     }
 
     [RequiresDatabaseFact]
+    public async Task Import_StoresTheChosenNamesAsSecrets()
+    {
+        var tenant = await fixture.NewTenantAsync();
+        var (_, _, _, appId) = await tenant.CreateStackAsync();
+        await tenant.Developer.CreateAsync(Url(appId), new { key = "DB_PASSWORD", value = "old-plain-marker" });
+
+        var content = "DB_PASSWORD=new-marker\nAPI_KEY=key-marker\nPORT=80\n";
+        var unknown = await tenant.Developer.PostAsync(Url(appId, "/import"), new { content, secretKeys = new[] { "API_KEYY" } });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, unknown.StatusCode);
+
+        var response = await tenant.Developer.PostAsync(Url(appId, "/import"), new { content, overwrite = true, secretKeys = new[] { "DB_PASSWORD", "API_KEY" } });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var list = (await tenant.Viewer.GetJsonAsync(Url(appId)))["items"]!.AsArray().ToDictionary(v => v!["key"]!.GetValue<string>(), v => v!);
+        Assert.True(list["DB_PASSWORD"]["isSecret"]!.GetValue<bool>()); // a plain variable is replaced by a secret one
+        Assert.True(list["API_KEY"]["isSecret"]!.GetValue<bool>());
+        Assert.False(list["PORT"]["isSecret"]!.GetValue<bool>());
+        Assert.DoesNotContain("-marker", list["DB_PASSWORD"].ToJsonString() + list["API_KEY"].ToJsonString());
+        var exported = await ExportAsync(tenant.Viewer, Url(appId, "/export"));
+        Assert.DoesNotContain("-marker", exported);
+
+        var revealed = await (await tenant.Admin.PostAsync($"/api/v1/secrets/{list["API_KEY"]["secretId"]!.GetValue<string>()}/reveal", new { })).ReadAsync();
+        Assert.Equal("key-marker", revealed["value"]!.GetValue<string>());
+
+        // The secret a deleted variable leaves behind does not block importing the name again.
+        await tenant.Developer.DeleteAsync(Url(appId, "/" + list["API_KEY"]["id"]!.GetValue<string>()));
+        var again = await tenant.Developer.PostAsync(Url(appId, "/import"), new { content = "API_KEY=second\n", secretKeys = new[] { "API_KEY" } });
+        Assert.Equal(HttpStatusCode.OK, again.StatusCode);
+    }
+
+    [RequiresDatabaseFact]
     public async Task Import_OverwriteFalse_KeepsExisting_OverwriteTrue_UpdatesPlain_ButNeverSecretBacked()
     {
         var tenant = await fixture.NewTenantAsync();

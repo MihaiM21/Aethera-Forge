@@ -140,6 +140,23 @@ public sealed class SessionTests(AuthApiFactory factory) : IClassFixture<AuthApi
         Assert.DoesNotContain(ApiClient.Password, metadata);
     }
 
+    [RequiresDatabaseTheory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    public async Task ChangingThePassword_RevokesApiTokensOnlyWhenAsked(bool revoke, long left)
+    {
+        var client = ApiClient.Create(factory);
+        await client.ReadAsync(await client.LoginAsync("owner@example.com"), HttpStatusCode.OK);
+        await client.LoadCsrfAsync();
+        Assert.Equal(HttpStatusCode.Created, (await client.PostAsync("/api/v1/api-tokens", new { name = "ci", scopes = new[] { "read" } })).StatusCode);
+
+        var changed = await client.PostAsync("/api/v1/auth/password",
+            new { currentPassword = ApiClient.Password, newPassword = "an entirely new passphrase 42", revokeApiTokens = revoke });
+
+        Assert.Equal(HttpStatusCode.NoContent, changed.StatusCode);
+        Assert.Equal(left, await AuthDb.ScalarAsync<long>(factory, "SELECT count(*) FROM api_tokens WHERE revoked_at IS NULL"));
+    }
+
     [RequiresDatabaseFact]
     public async Task ChangingThePassword_WithTheWrongCurrentPassword_Is422_AndCountsTowardsLockout()
     {
@@ -260,10 +277,10 @@ public sealed class ProductionCookieTests(ProductionAuthApiFactory factory) : IC
 
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/auth/me")).StatusCode);
 
-        // Reading accepts either form: a session started over plain HTTP on this host is still valid when the HTTPS form is in use.
+        // Over HTTPS the plain name is not read: a sibling subdomain could have planted it.
         var other = ApiClient.Create(factory, new Uri(baseAddress), cookieName: "aethera_session");
         other.SessionCookie = client.SessionCookie;
-        Assert.Equal(HttpStatusCode.OK, (await other.GetAsync("/api/v1/auth/me")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await other.GetAsync("/api/v1/auth/me")).StatusCode);
     }
 
     [RequiresDatabaseTheory]

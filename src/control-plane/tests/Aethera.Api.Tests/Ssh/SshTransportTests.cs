@@ -107,6 +107,18 @@ public sealed class SshTransportTests : IAsyncLifetime
     }
 
     [RequiresDatabaseFact]
+    public async Task An_image_that_steers_the_proxy_is_never_started()
+    {
+        Ssh.Handler = c => Ok(c.Line.Contains("image inspect") ? """[{"Id":"sha256:1","Config":{"Labels":{"traefik.http.routers.x.rule":"Host(`a.example`)"}}}]""" : "");
+        var outcome = await Run<ContainerCreateCommand, ContainerCreated>(new ContainerCreateCommand(new ContainerSpec("evil:1", "web")));
+
+        Assert.Equal(CommandErrorCode.PolicyViolation, outcome.ErrorCode);
+        Assert.Contains("traefik.http.routers.x.rule", outcome.ErrorMessage);
+        Assert.DoesNotContain(Ssh.Lines(), l => l.Contains("container start"));
+        Assert.Contains("docker container rm --force -- web", Ssh.Lines());
+    }
+
+    [RequiresDatabaseFact]
     public async Task A_container_that_fails_to_start_is_not_left_behind()
     {
         Ssh.Handler = c => c.Line.Contains("container start") ? Fail("Bind for 0.0.0.0:80 failed: port is already allocated") : Ok(c.Line.Contains("create") ? "id" : "");

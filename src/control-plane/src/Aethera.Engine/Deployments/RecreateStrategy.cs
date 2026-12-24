@@ -28,6 +28,7 @@ public sealed class RecreateStrategy : IDeploymentStrategy
         // The old container gets its grace period (SIGTERM): a database flushes, a server drains its requests. It frees its host port and its
         // volumes but stays, so it can be started again.
         var old = plan.PreviousContainer is { Length: > 0 } previous ? previous : null;
+        await run.RunPreDeployAsync(old, ct);
         if (old is not null) await StopOldAsync(run, old, ct);
 
         // A distinct name per deployment, so the stopped old container keeps its own.
@@ -54,6 +55,7 @@ public sealed class RecreateStrategy : IDeploymentStrategy
         try
         {
             await run.HealthCheckAsync(newName, ct);
+            await run.RunPostDeployAsync(created.ContainerId, ct);
         }
         catch (DeploymentFailure f) when (old is not null && f.Code != FailureCodes.ServerUnavailable)
         {

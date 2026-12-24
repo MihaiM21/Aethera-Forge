@@ -27,8 +27,6 @@ internal static class BuildServerContextResolver
     /// <summary>Docker Hub's names and the address its credentials are filed under.</summary>
     private const string DockerHubCredentialServer = "https://index.docker.io/v1/";
 
-    private static readonly string[] DockerHubHosts = ["docker.io", "index.docker.io", "registry-1.docker.io", "registry.hub.docker.com"];
-
     /// <exception cref="DeploymentFailure">The build server is gone or inactive, or builds for another server without a usable registry.</exception>
     public static async Task<BuildServerContext> ResolveAsync(
         IServiceProvider sp, DeploymentSnapshot snapshot, Guid runServerId, JobContext context, CancellationToken ct)
@@ -115,7 +113,7 @@ internal static class BuildServerContextResolver
     {
         if (target.ImageRef is not { Length: > 0 } reference) return null;
         var db = sp.GetRequiredService<AetheraDbContext>();
-        var wanted = HostOf(reference);
+        var wanted = RegistryHosts.OfReference(reference);
         var candidates = new List<Registry>();
         if (target.BuildServerId is { } buildServerId
             && await db.Servers.AsNoTracking().Where(s => s.Id == buildServerId).Select(s => s.BuildRegistryId).FirstOrDefaultAsync(ct) is { } preferred
@@ -156,26 +154,13 @@ internal static class BuildServerContextResolver
         }
     }
 
-    /// <summary>The registry host an image reference is on (the first path segment when it looks like a host, else Docker Hub).</summary>
-    internal static string HostOf(string reference)
-    {
-        var slash = reference.IndexOf('/');
-        if (slash > 0)
-        {
-            var first = reference[..slash];
-            if (first.Contains('.') || first.Contains(':') || first == "localhost") return DockerHubHosts.Contains(first, StringComparer.OrdinalIgnoreCase) ? "docker.io" : first;
-        }
-
-        return "docker.io";
-    }
-
     /// <summary>
     /// The host image references use for a registry URL, and the key its credentials are filed under. Docker Hub is special: references say
     /// <c>docker.io</c> and credentials are kept under <c>https://index.docker.io/v1/</c>.
     /// </summary>
     internal static (string Host, string Server) Describe(string url)
     {
-        var authority = DeployJobHandler.RegistryHost(url);
-        return DockerHubHosts.Contains(authority, StringComparer.OrdinalIgnoreCase) ? ("docker.io", DockerHubCredentialServer) : (authority, authority);
+        var host = RegistryHosts.OfUrl(url);
+        return host == RegistryHosts.DockerHub ? (host, DockerHubCredentialServer) : (host, host);
     }
 }

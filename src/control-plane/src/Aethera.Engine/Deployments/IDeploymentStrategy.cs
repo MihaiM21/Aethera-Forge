@@ -40,6 +40,54 @@ public sealed class DeploymentRun(
             new ContainerRemoveCommand(container, Force: !stopped), operation, DeploymentStep.Container, FailureCodes.ContainerFailed, ct);
     }
 
+    /// <summary>
+    /// The pre-deploy command, in the version that is running now. Skipped on a first deployment and when that container is not running: a
+    /// version that crashed must not block its own replacement.
+    /// </summary>
+    public async Task RunPreDeployAsync(string? previous, CancellationToken ct)
+    {
+        if (Plan.Hooks?.PreDeploy is not { } command) return;
+        var running = false;
+        if (previous is { Length: > 0 })
+        {
+            try
+            {
+                var container = await ExecuteAsync<ContainerInspectCommand, DockerContainer>(
+                    new ContainerInspectCommand(previous), "hook.pre.inspect", DeploymentStep.Container, FailureCodes.PreDeployFailed, ct);
+                running = container.State == ContainerRunState.Running;
+            }
+            catch (DeploymentFailure f) when (f.Code != FailureCodes.ServerUnavailable)
+            {
+                // The container is gone.
+            }
+        }
+
+        if (!running)
+        {
+            await NarrateAsync("The pre-deploy command was skipped: no version is running to run it in.");
+            return;
+        }
+
+        await RunHookAsync(previous!, command, "pre-deploy", DeploymentStep.Container, FailureCodes.PreDeployFailed, ct);
+    }
+
+    /// <summary>The post-deploy command, in the new version. A failure is reported at the Running step: the deployment does not go live.</summary>
+    public async Task RunPostDeployAsync(string container, CancellationToken ct)
+    {
+        if (Plan.Hooks?.PostDeploy is { } command)
+            await RunHookAsync(container, command, "post-deploy", DeploymentStep.Running, FailureCodes.PostDeployFailed, ct);
+    }
+
+    private async Task RunHookAsync(string container, string command, string kind, DeploymentStep step, string failureCode, CancellationToken ct)
+    {
+        await NarrateAsync($"Running the {kind} command: {command}");
+        var outcome = await ExecuteAsync<ContainerExecCommand, ContainerExecOutcome>(
+            new ContainerExecCommand(container, ["sh", "-c", command], OutputTailBytes: 4096), $"hook.{kind}", step, failureCode, ct);
+        if (outcome.ExitCode != 0)
+            throw new DeploymentFailure(step, failureCode, $"The {kind} command exited with code {outcome.ExitCode}.");
+        await NarrateAsync($"The {kind} command succeeded.");
+    }
+
     /// <summary>Lines of a failed container's output copied into the deployment's log.</summary>
     public const int FailureLogLines = 100;
 

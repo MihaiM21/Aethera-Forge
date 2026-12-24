@@ -313,6 +313,7 @@ public class PreviewSnapshotTests
         var app = App();
         var preview = Preview(app);
 
+        app.PostDeployCommand = "npm run migrate"; // runs for the application, never by itself in a preview
         var result = PreviewSnapshotFactory.Create(app, preview, Sha, "pr-12-web-3fa2c1.apps.example.com", https: true);
         var s = result.Snapshot;
 
@@ -330,7 +331,48 @@ public class PreviewSnapshotTests
         // Nothing of the application's own wiring.
         Assert.All(s.Ports, p => Assert.Null(p.PublishedPort));
         Assert.Null(s.CustomLabels);
-        Assert.Equal([s.Slug], s.Networks.Single(n => n.DockerName == DeploymentPlanBuilder.EnvironmentNetwork(app.EnvironmentId)).Aliases);
+        Assert.Null(s.Hooks);
+        Assert.Empty(s.Networks); // isolated from production unless the application says otherwise
+    }
+
+    [Fact]
+    public void Secrets_and_networks_reach_a_preview_only_when_shared_and_never_a_forks()
+    {
+        var app = App();
+        app.EnvironmentVariables.Add(new EnvironmentVariable { WorkloadId = app.Id, Key = "PROD_TOKEN", SecretId = Guid.NewGuid() });
+
+        var isolated = PreviewSnapshotFactory.Create(app, Preview(app), Sha, "pr-12-web.example.com", https: false);
+        Assert.DoesNotContain("PROD_TOKEN", isolated.Snapshot.Env.Select(e => e.Key));
+        Assert.Contains(isolated.Notes, n => n.Contains("PROD_TOKEN"));
+        Assert.Empty(isolated.Snapshot.Networks);
+
+        app.Previews.ShareProduction = true;
+        var shared = PreviewSnapshotFactory.Create(app, Preview(app), Sha, "pr-12-web.example.com", https: false).Snapshot;
+        Assert.Contains("PROD_TOKEN", shared.Env.Select(e => e.Key));
+        Assert.Equal([shared.Slug], shared.Networks.Single(n => n.DockerName == DeploymentPlanBuilder.EnvironmentNetwork(app.EnvironmentId)).Aliases);
+
+        var fork = PreviewSnapshotFactory.Create(app, Preview(app, fork: true), Sha, "pr-12-web.example.com", https: false).Snapshot;
+        Assert.DoesNotContain("PROD_TOKEN", fork.Env.Select(e => e.Key));
+        Assert.Empty(fork.Networks);
+    }
+
+    [Fact]
+    public void A_variable_that_refers_to_a_secret_shared_one_is_withheld_like_a_secret()
+    {
+        var app = App();
+        app.EnvironmentVariables.Add(new EnvironmentVariable { WorkloadId = app.Id, Key = "DB_URL", Value = "postgres://u:{{project.PASS}}@db" });
+        app.EnvironmentVariables.Add(new EnvironmentVariable { WorkloadId = app.Id, Key = "REGION", Value = "{{project.REGION}}" });
+        var shared = new Aethera.Infrastructure.Deployments.SharedVariableSet(
+        [
+            new SharedVariable { Key = "PASS", SecretId = Guid.NewGuid() },
+            new SharedVariable { Key = "REGION", Value = "eu" },
+        ]);
+
+        var preview = PreviewSnapshotFactory.Create(app, Preview(app), Sha, "pr-12-web.example.com", https: false, shared);
+
+        Assert.DoesNotContain("DB_URL", preview.Snapshot.Env.Select(e => e.Key));
+        Assert.Equal("eu", preview.Snapshot.Env.Single(e => e.Key == "REGION").Value);
+        Assert.Contains(preview.Notes, n => n.Contains("DB_URL"));
     }
 
     [Fact]

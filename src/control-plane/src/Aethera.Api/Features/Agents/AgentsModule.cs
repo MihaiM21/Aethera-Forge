@@ -63,6 +63,13 @@ public static class AgentsModule
         return root;
     }
 
+    /// <summary>Maps the web terminal (ADR 0016) at the root, next to the hubs.</summary>
+    public static IEndpointRouteBuilder MapTerminals(this IEndpointRouteBuilder root)
+    {
+        TerminalEndpoints.Map(root);
+        return root;
+    }
+
     /// <summary>Maps the REST additions to <c>/servers</c> (join tokens, status, metrics, discovery, Docker inventory, maintenance) into the <c>/api/v1</c> group.</summary>
     public static IEndpointRouteBuilder MapAgents(this IEndpointRouteBuilder api)
     {

@@ -79,6 +79,10 @@ public static class TrustChecks
             throw new ApiProblemException(TrustProblems.ComposeBroken(field, e.Message));
         }
 
+        // For everyone: the server refuses these again after compose resolved the file, where it cannot tell roles apart.
+        if (analysis.ManagedLabels.Count > 0)
+            throw new ApiProblemException(TrustProblems.ComposeManagedLabels(field, analysis.ManagedLabels));
+
         if (!actor.IsAdmin())
         {
             if (analysis.RestrictedOptions.Count > 0)
