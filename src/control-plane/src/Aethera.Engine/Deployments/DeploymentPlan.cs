@@ -48,6 +48,9 @@ public sealed class DeploymentPlan
     /// <summary>Set for compose applications; they bypass the build and image steps and use the compose strategy.</summary>
     public ComposeProjectSpec? Compose { get; init; }
 
+    /// <summary>Commands run around the switch to the new version.</summary>
+    public DeployHooks? Hooks { get; init; }
+
     public TimeSpan ComposeWaitTimeout { get; init; } = TimeSpan.FromMinutes(5);
 
     /// <summary>Container to run; <see cref="ContainerSpec.Image"/> is replaced with the built or pulled image.</summary>

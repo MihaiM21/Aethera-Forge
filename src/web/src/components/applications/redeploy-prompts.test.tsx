@@ -50,6 +50,22 @@ describe("EnvTab", () => {
     return { envVars, user: userEvent.setup() };
   }
 
+  it("imports a .env file with the sensitive names preselected as secrets, replacing existing ones", async () => {
+    const { envVars, user } = setup();
+    await user.click(await screen.findByRole("button", { name: /Import .env/ }));
+    await user.type(await screen.findByLabelText(".env contents"), "DB_PASSWORD=x{Enter}PORT=80{Enter}FEATURE=on");
+    expect(screen.getByRole("checkbox", { name: "DB_PASSWORD" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "PORT" })).not.toBeChecked();
+    await user.click(screen.getByRole("checkbox", { name: "FEATURE" }));
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    await waitFor(() =>
+      expect(envVars.importDotenv).toHaveBeenCalledWith("applications", "app-1", "DB_PASSWORD=x\nPORT=80\nFEATURE=on", {
+        overwrite: true,
+        secretKeys: ["DB_PASSWORD", "FEATURE"],
+      }),
+    );
+  });
+
   it("asks after a variable was added", async () => {
     const { envVars, user } = setup();
     await user.click(await screen.findByRole("button", { name: /Add variable/ }));

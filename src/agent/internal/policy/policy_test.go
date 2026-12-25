@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/netip"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -24,6 +25,9 @@ func newPolicy(t *testing.T, mutate func(*config.Config)) *Policy {
 }
 
 func TestBindSources(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Linux host paths: the agent only runs on Linux")
+	}
 	p := newPolicy(t, nil)
 	cases := []struct {
 		src  string
@@ -75,6 +79,9 @@ func TestBindSourceSymlinkEscapeIsResolved(t *testing.T) {
 }
 
 func TestAdminAllowlistExtendsButNeverOverridesHardDenials(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Linux host paths: the agent only runs on Linux")
+	}
 	p := newPolicy(t, func(c *config.Config) {
 		c.Policy.AllowedBindPrefixes = []string{"/srv/apps", "/etc/myapp", "/var/run"}
 	})
@@ -92,6 +99,9 @@ func TestAdminAllowlistExtendsButNeverOverridesHardDenials(t *testing.T) {
 }
 
 func TestExtraDeniedSources(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Linux host paths: the agent only runs on Linux")
+	}
 	p := newPolicy(t, func(c *config.Config) {
 		c.Policy.DeniedSources = []string{"/var/lib/aethera/secrets"}
 	})
@@ -108,6 +118,9 @@ func spec() *agentv1.ContainerSpec {
 }
 
 func TestContainerSpecChecks(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Linux host paths: the agent only runs on Linux")
+	}
 	p := newPolicy(t, func(c *config.Config) {
 		c.Policy.ForbiddenOptions = []string{config.OptRunAsRoot, config.OptPrivilegedPorts, config.OptExtraHosts}
 	})

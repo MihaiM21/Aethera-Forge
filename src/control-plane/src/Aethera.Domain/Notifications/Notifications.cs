@@ -43,6 +43,15 @@ public enum NotificationChannelKind
 
     /// <summary>A signed JSON POST (HMAC-SHA256 over the body with the channel's secret).</summary>
     Webhook = 1,
+
+    /// <summary>A Discord incoming webhook.</summary>
+    Discord = 2,
+
+    /// <summary>A Slack incoming webhook.</summary>
+    Slack = 3,
+
+    /// <summary>A Telegram bot writing to one chat.</summary>
+    Telegram = 4,
 }
 
 /// <summary>Where notifications go and which events it wants (<see cref="NotificationEvents"/>).</summary>
@@ -62,8 +71,14 @@ public class NotificationChannel : SoftDeletableEntity
 
     public string? WebhookUrl { get; set; }
 
-    /// <summary>Webhook signing secret (managed, <see cref="SecretPurpose.NotificationCredential"/>).</summary>
+    /// <summary>
+    /// The channel's managed secret (<see cref="SecretPurpose.NotificationCredential"/>): a webhook's signing secret, a Discord or Slack webhook
+    /// URL, or a Telegram bot token.
+    /// </summary>
     public Guid? WebhookSecretId { get; set; }
+
+    /// <summary>Telegram: the chat the bot writes to.</summary>
+    public string? ChatId { get; set; }
 
     /// <summary>Event types this channel receives (<see cref="NotificationEvents"/>).</summary>
     public List<string> Events { get; set; } = [];

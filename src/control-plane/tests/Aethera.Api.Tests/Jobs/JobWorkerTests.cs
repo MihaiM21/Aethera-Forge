@@ -119,12 +119,13 @@ public sealed class JobWorkerTests
         await using var host = await JobTestHost.StartAsync(db.ConnectionString);
 
         var started = DateTimeOffset.UtcNow;
-        var job = await host.EnqueueAsync(new JobRequest(EchoJobHandler.JobType, new EchoPayload { Lines = ["later"] }) { RunAfter = started.AddSeconds(1.2) });
+        // Far enough ahead that a cold start (the first enqueue of the process can take a second) does not reach it.
+        var job = await host.EnqueueAsync(new JobRequest(EchoJobHandler.JobType, new EchoPayload { Lines = ["later"] }) { RunAfter = started.AddSeconds(5) });
 
         await Task.Delay(500);
         Assert.Equal(JobStatus.Queued, (await db.GetJobAsync(job.Id)).Status);
         var done = await db.WaitForTerminalAsync(job.Id);
-        Assert.True(done.StartedAt >= started.AddSeconds(1.1), "ran before run_after");
+        Assert.True(done.StartedAt >= started.AddSeconds(4.9), "ran before run_after");
     }
 
     [RequiresDatabaseFact]

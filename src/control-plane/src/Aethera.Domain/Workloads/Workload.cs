@@ -102,6 +102,12 @@ public class PreviewConfig
     /// <summary>Preview pull requests opened from forks. Off by default: their code would run with the application's secrets.</summary>
     public bool AllowForks { get; set; }
 
+    /// <summary>
+    /// Previews of the repository's own branches also get the application's secret variables and join the environment's networks, so they can
+    /// reach its databases. Off by default: unreviewed code would run next to production. Never applies to forks.
+    /// </summary>
+    public bool ShareProduction { get; set; }
+
     /// <summary>Server the previews run on; null = the application's server.</summary>
     public Guid? ServerId { get; set; }
 
@@ -191,6 +197,18 @@ public class Application : Workload
     public Server? BuildServer { get; set; }
 
     public PreviewConfig Previews { get; set; } = new();
+
+    /// <summary>Run with <c>sh -c</c> inside the version that is running now, before a new one replaces it. Skipped when none is running.</summary>
+    public string? PreDeployCommand { get; set; }
+
+    /// <summary>Run with <c>sh -c</c> inside the new version once it is healthy; a failure fails the deployment.</summary>
+    public string? PostDeployCommand { get; set; }
+
+    /// <summary>The compose service the two commands run in; null when the project has one service.</summary>
+    public string? HookService { get; set; }
+
+    /// <summary>One glob per line. A git push deploys only when a changed file matches; empty = every push.</summary>
+    public string? WatchPaths { get; set; }
 }
 
 /// <summary>Infrastructure from a template (PostgreSQL, Redis, Grafana, ...), runnable like an application.</summary>

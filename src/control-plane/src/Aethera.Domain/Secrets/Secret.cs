@@ -25,6 +25,7 @@ public enum SecretPurpose
     NotificationCredential = 6,
     DnsCredential = 7,
     BasicAuth = 8,
+    WebhookSecret = 9,
 }
 
 /// <summary>

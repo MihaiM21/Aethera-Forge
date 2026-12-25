@@ -67,6 +67,34 @@ public sealed class ApplicationTests(ResourcesFixture fixture)
     }
 
     [RequiresDatabaseFact]
+    public async Task DeploySettings_AreSavedPatchedAndCleared()
+    {
+        var tenant = await fixture.NewTenantAsync();
+        var server = await tenant.CreateServerAsync();
+        var (_, env) = await tenant.CreateProjectWithEnvironmentAsync();
+        var app = await tenant.Developer.CreateAsync("/api/v1/applications", new
+        {
+            name = Tenant.Unique("hooks"), environmentId = env, serverId = server.Id(), sourceKind = "git",
+            gitSource = new { repositoryUrl = "https://github.com/acme/web.git" },
+            deploy = new { preDeployCommand = "./backup.sh", postDeployCommand = "npm run migrate", watchPaths = new[] { " apps/** ", "" } },
+        });
+        Assert.Equal("./backup.sh", app["deploy"]!["preDeployCommand"]!.GetValue<string>());
+        Assert.Equal(["apps/**"], app["deploy"]!["watchPaths"]!.AsArray().Select(p => p!.GetValue<string>()));
+
+        // Only what the patch names changes; an empty command clears it.
+        var patched = await (await tenant.Developer.PatchAsync($"/api/v1/applications/{app.Id()}",
+            Json.Body(new { deploy = new { preDeployCommand = "" } }))).ReadAsync();
+        Assert.Null(patched["deploy"]!["preDeployCommand"]);
+        Assert.Equal("npm run migrate", patched["deploy"]!["postDeployCommand"]!.GetValue<string>());
+        Assert.Single(patched["deploy"]!["watchPaths"]!.AsArray());
+
+        var image = await tenant.Developer.CreateAsync("/api/v1/applications",
+            new { name = Tenant.Unique("img"), environmentId = env, serverId = server.Id(), sourceKind = "dockerImage", image = new { image = "nginx" } });
+        var refused = await tenant.Developer.PatchAsync($"/api/v1/applications/{image.Id()}", Json.Body(new { deploy = new { watchPaths = new[] { "a" } } }));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+    }
+
+    [RequiresDatabaseFact]
     public async Task Create_EachSourceKind_NeedsItsOwnConfig()
     {
         var tenant = await fixture.NewTenantAsync();

@@ -119,6 +119,22 @@ public sealed class WebhookSender(HttpClient http, IOptions<NotificationOptions>
         request.Headers.TryAddWithoutValidation("X-Aethera-Event", eventType);
         request.Headers.TryAddWithoutValidation("X-Aethera-Delivery", deliveryId.ToString());
         request.Headers.TryAddWithoutValidation("X-Aethera-Signature", Sign(body, secret));
+        await PostAsync(request, cancellationToken);
+    }
+
+    /// <summary>Posts <paramref name="body"/> unsigned, for the chat services: there the URL itself is the credential. Same rules otherwise.</summary>
+    /// <exception cref="WebhookSendException">The endpoint did not accept the delivery.</exception>
+    public async Task PostJsonAsync(string url, string body, CancellationToken cancellationToken)
+    {
+        if (WebhookTargetPolicy.Check(url, options.Value.AllowPrivateWebhookTargets) is { } refusal)
+            throw new WebhookSendException(refusal, retryable: false);
+        using var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+        await PostAsync(request, cancellationToken);
+    }
+
+    private async Task PostAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        var settings = options.Value;
         request.Headers.UserAgent.ParseAdd("Aethera-Notifications/1");
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

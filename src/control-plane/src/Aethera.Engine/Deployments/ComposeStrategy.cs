@@ -28,6 +28,13 @@ public sealed class ComposeStrategy : IDeploymentStrategy
         await run.SaveAsync(ct);
 
         d.BeginStep(DeploymentStep.Container, run.Clock.UtcNow);
+        if (run.Plan.Hooks?.PreDeploy is not null)
+        {
+            var current = (await run.ExecuteAsync<ComposePsCommand, ComposeOutcome>(
+                new ComposePsCommand(project), "hook.pre.ps", DeploymentStep.Container, FailureCodes.PreDeployFailed, ct)).Services;
+            await run.RunPreDeployAsync(current.Count == 0 ? null : HookContainer(run, current, FailureCodes.PreDeployFailed, DeploymentStep.Container), ct);
+        }
+
         // A compose file from the repository is built on the server (`build:` services); an inline file has no build context.
         ComposeOutcome outcome;
         try
@@ -67,7 +74,21 @@ public sealed class ComposeStrategy : IDeploymentStrategy
         d.CompleteStep(DeploymentStep.HealthCheck, run.Clock.UtcNow);
         await run.SaveAsync(ct);
 
+        if (run.Plan.Hooks?.PostDeploy is not null)
+            await run.RunPostDeployAsync(HookContainer(run, outcome.Services, FailureCodes.PostDeployFailed, DeploymentStep.Running)!, ct);
+
         return outcome.Services.Select(s => s.ContainerId).ToList();
+    }
+
+    /// <summary>The container of the service the commands run in.</summary>
+    private static string HookContainer(DeploymentRun run, IReadOnlyList<ComposeServiceInfo> services, string failureCode, DeploymentStep step)
+    {
+        var name = run.Plan.Hooks!.Service;
+        var matches = name is null ? services : [.. services.Where(s => string.Equals(s.Service, name, StringComparison.Ordinal))];
+        if (matches.Select(s => s.Service).Distinct(StringComparer.Ordinal).Count() == 1) return matches[0].ContainerId;
+        throw new DeploymentFailure(step, failureCode, name is null
+            ? "The compose project has several services: say which one the deploy commands run in."
+            : $"The compose project has no service '{name}' to run the deploy command in.");
     }
 
     /// <summary>

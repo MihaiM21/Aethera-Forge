@@ -5,6 +5,9 @@ public enum GitCredentialKind
     Token = 0,
     DeployKey = 1,
     BasicAuth = 2,
+
+    /// <summary>A GitHub App: short-lived tokens are minted from its private key, one repository at a time.</summary>
+    GitHubApp = 3,
 }
 
 /// <summary>Reusable credential for cloning private repositories; the secret material is a <see cref="Secret"/>.</summary>
@@ -17,11 +20,28 @@ public class GitCredential : SoftDeletableEntity
     public GitProvider Provider { get; set; } = GitProvider.Generic;
     public string? Username { get; set; }
 
+    /// <summary>The only server this credential is used for (<see cref="GitCredentialHost"/>); null (older rows) = not usable until set.</summary>
+    public string? Host { get; set; }
+
     /// <summary>Public half of a deploy key, shown to the user so they can register it with the provider.</summary>
     public string? PublicKey { get; set; }
 
     public Guid SecretId { get; set; }
     public Secret Secret { get; set; } = null!;
+
+    // GitHub Apps only. SecretId then holds the app's private key.
+    public long? GitHubAppId { get; set; }
+    public string? GitHubAppSlug { get; set; }
+
+    /// <summary>Null until the app is installed on an account.</summary>
+    public long? GitHubInstallationId { get; set; }
+
+    /// <summary>The account (user or organization) the app is installed on.</summary>
+    public string? GitHubAccount { get; set; }
+
+    /// <summary>Signs the app's webhook deliveries.</summary>
+    public Guid? WebhookSecretId { get; set; }
+    public Secret? WebhookSecret { get; set; }
 }
 
 /// <summary>Inbound Git webhook for an application (<c>POST /webhooks/git/{endpointId}</c>); the endpoint id is this entity's id.</summary>
@@ -62,6 +82,10 @@ public class WebhookDelivery : Entity
     public string? Ref { get; init; }
     public string? CommitSha { get; init; }
     public bool SignatureValid { get; init; }
+
+    /// <summary>SHA-256 of the received body (hex): the same signed payload under a new delivery id is a replay.</summary>
+    public string? BodyHash { get; init; }
+
     public WebhookOutcome Outcome { get; init; }
     public string? Detail { get; init; }
     public Guid? JobId { get; init; }

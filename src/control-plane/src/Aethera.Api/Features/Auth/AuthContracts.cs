@@ -6,14 +6,16 @@ namespace Aethera.Api.Features.Auth;
 // ---- auth ------------------------------------------------------------------------------------------------------------------------
 
 /// <summary>Whether first-run setup is still open. True only while no user exists.</summary>
-public sealed record SetupStatusResponse(bool SetupRequired);
+/// <param name="TokenRequired">The installer set a setup token: the form asks for it, so only its operator can become the owner.</param>
+public sealed record SetupStatusResponse(bool SetupRequired, bool TokenRequired = false);
 
 /// <summary>First-run setup: creates the organization and its first Owner.</summary>
-public sealed record SetupRequest(string Email, string Password, string DisplayName, string OrganizationName);
+public sealed record SetupRequest(string Email, string Password, string DisplayName, string OrganizationName, string? SetupToken = null);
 
 public sealed record LoginRequest(string Email, string Password, bool RememberMe = false);
 
-public sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);
+/// <param name="RevokeApiTokens">Also revoke every API token the user created (after a suspected leak).</param>
+public sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword, bool RevokeApiTokens = false);
 
 /// <summary>The token for the <c>X-CSRF-Token</c> header of unsafe requests made with the session cookie.</summary>
 public sealed record CsrfTokenResponse(string Token);

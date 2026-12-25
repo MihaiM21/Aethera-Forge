@@ -6,11 +6,15 @@ import (
 	"encoding/base64"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
 
 func TestMissingFileGivesSafeDefaults(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Linux host paths: the agent only runs on Linux")
+	}
 	c, err := Load(filepath.Join(t.TempDir(), "absent.yaml"))
 	if err != nil {
 		t.Fatal(err)
@@ -69,6 +73,9 @@ func TestDiskGuardrailConfig(t *testing.T) {
 }
 
 func TestParseFullFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Linux host paths: the agent only runs on Linux")
+	}
 	pub, _, _ := ed25519.GenerateKey(rand.Reader)
 	yaml := `
 state_dir: /srv/aethera
@@ -118,6 +125,9 @@ func TestStrictParsingFailsClosed(t *testing.T) {
 
 // The shipped example must always parse under the strict loader.
 func TestShippedExampleConfigParses(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Linux host paths: the agent only runs on Linux")
+	}
 	path := filepath.Join("..", "..", "..", "..", "deploy", "agent", "agent.yaml")
 	if _, err := os.Stat(path); err != nil {
 		t.Skip("deploy/agent/agent.yaml not found (agent module built outside the repository)")
@@ -132,11 +142,27 @@ func TestShippedExampleConfigParses(t *testing.T) {
 }
 
 func TestFinalizeFollowsStateDirOverride(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Linux host paths: the agent only runs on Linux")
+	}
 	c := Default()
 	c.StateDir = "/data/aeth"
 	c.Policy.AllowedBindPrefixes = nil
 	c.Finalize()
 	if c.Policy.AllowedBindPrefixes[0] != "/data/aeth" {
 		t.Fatalf("allowlist = %v", c.Policy.AllowedBindPrefixes)
+	}
+}
+
+func TestTerminalsCanBeDisabledOnTheServer(t *testing.T) {
+	c := Default()
+	if c.DisableTerminal {
+		t.Fatal("terminals must be on by default")
+	}
+	// Host paths of whatever this test runs on, so the file validates there too.
+	c.StateDir = t.TempDir()
+	c.Policy.AllowedBindPrefixes = []string{c.StateDir}
+	if err := Parse([]byte("disable_terminal: true\n"), c); err != nil || !c.DisableTerminal {
+		t.Fatalf("disable_terminal = %v, err %v", c.DisableTerminal, err)
 	}
 }

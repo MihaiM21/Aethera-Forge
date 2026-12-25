@@ -157,7 +157,7 @@ public sealed class BuildAndCredentialApiTests(DeploymentsFixture fixture)
     public async Task Developers_cannot_create_git_credentials_and_an_in_use_credential_cannot_be_deleted()
     {
         var t = await fixture.NewTenantAsync();
-        var body = new { name = "k", kind = "deployKey", value = "-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----" };
+        var body = new { name = "k", kind = "deployKey", host = "github.com", value = "-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----" };
         Assert.Equal(HttpStatusCode.Forbidden, (await t.Developer.PostAsync("/api/v1/git-credentials", body)).StatusCode);
 
         var credential = await t.Admin.CreateAsync("/api/v1/git-credentials", body);
@@ -195,6 +195,44 @@ public sealed class BuildAndCredentialApiTests(DeploymentsFixture fixture)
         var logged = await WithDbAsync(db => db.LogChunks.AsNoTracking().Select(c => c.Data).ToListAsync());
         Assert.DoesNotContain(logged, text => text.Contains("ghp_topsecretvalue"));
         Assert.DoesNotContain("ghp_topsecretvalue", d.ConfigSnapshotJson);
+    }
+
+    [RequiresDatabaseFact]
+    public async Task A_git_credential_is_only_used_for_its_own_server()
+    {
+        Scripted();
+        var t = await fixture.NewTenantAsync();
+        // A generic provider has no default host.
+        await (await t.Admin.PostAsync("/api/v1/git-credentials", new { name = "g", kind = "token", value = "tok" })).AssertProblemAsync(422, "validation.failed");
+        var credential = await t.Admin.CreateAsync("/api/v1/git-credentials", new { name = "gh", kind = "token", provider = "gitHub", value = "ghp_boundtoken" });
+        Assert.Equal("github.com", credential["host"]!.GetValue<string>());
+
+        var server = await t.CreateServerAsync();
+        var (_, env) = await t.CreateProjectWithEnvironmentAsync();
+        object Body(string url) => new
+        {
+            name = Tenant.Unique("priv"), environmentId = env, serverId = server.Id(), sourceKind = "git",
+            gitSource = new { repositoryUrl = url, branch = "main", gitCredentialId = credential.Id() },
+        };
+
+        // Neither a new application, nor a changed address, nor detection may point the credential elsewhere.
+        await (await t.Developer.PostAsync("/api/v1/applications", Body("https://evil.example/a/b.git"))).AssertProblemAsync(422, "validation.failed");
+        var app = await t.Developer.CreateAsync("/api/v1/applications", Body("https://github.com/acme/private.git"));
+        await (await t.Developer.PatchAsync($"/api/v1/applications/{app.Id()}", new { gitSource = new { repositoryUrl = "https://evil.example/a/b.git" } }))
+            .AssertProblemAsync(422, "validation.failed");
+        await (await t.Developer.PostAsync($"/api/v1/servers/{server.Id()}/build-detect",
+            new { repositoryUrl = "https://evil.example/a/b.git", gitCredentialId = credential.Id() })).AssertProblemAsync(422, "validation.failed");
+
+        // Only an administrator moves a credential; a deployment of an application left behind fails without sending anything.
+        await (await t.Developer.PatchAsync($"/api/v1/git-credentials/{credential.Id()}", new { host = "evil.example" })).AssertProblemAsync(403, "auth.forbidden");
+        var moved = await t.Admin.PatchAsync($"/api/v1/git-credentials/{credential.Id()}", new { host = "git.example.com" });
+        Assert.Equal(HttpStatusCode.OK, moved.StatusCode);
+
+        var d = await DeployAndWaitAsync(t, app.Id());
+        Assert.Equal(DeploymentStatus.Failed, d.Status);
+        Assert.Equal(DeploymentStep.Source, d.FailedStep);
+        Assert.Equal("git_credential.host_mismatch", d.FailureCode);
+        Assert.DoesNotContain(Transport.Commands, c => c.Command is BuildImageCommand);
     }
 
     // ---- detection and proxy --------------------------------------------------------------------------------------------------------

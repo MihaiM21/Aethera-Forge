@@ -14,17 +14,22 @@ The approach is **side by side**: Aethera comes up on a *new* server (or the sam
 | Database / service (one-click) | Service from a template | PostgreSQL, MySQL, MariaDB, Redis, MongoDB, InfluxDB, Grafana, Prometheus, MinIO. Templates are YAML, editable after creation. Generated credentials are stored as secrets. |
 | Environment variables, build-time vars, secrets | Environment variables (plain, secret, build-time) | `.env` files can be imported in the Environment tab. Secret values are encrypted, masked and revealable only by administrators (audited). |
 | Domains and Let's Encrypt (Traefik/Caddy) | Domains with DNS check and Let's Encrypt (Traefik) | Aethera runs its own Traefik on each server; applications on the same server share ports 80 and 443 through it. |
-| Webhooks (auto deploy) | Webhooks | GitHub (HMAC), GitLab (token) and generic hosts. Set up per application; the secret is shown once. |
+| Webhooks (auto deploy) | Webhooks, or a GitHub App | GitHub (HMAC), GitLab (token) and generic hosts, set up per application (the secret is shown once). A GitHub App (Settings > Git credentials > Connect GitHub) covers all its repositories without a webhook each. Watch paths work as in Coolify. |
+| Shared variables | Shared variables | `{{project.NAME}}` and `{{environment.NAME}}`, as in Coolify. There are no team-wide ones: define those per project. |
+| Pre / post deployment commands | Commands before and after a deployment | Application > Build. They need the agent. |
+| Terminal | Web terminal | In containers only, for administrators; no shell on the server itself. |
 | Rollback to a previous image | Rollback | Pick any earlier deployment whose image is still on the server; unused images are pruned weekly but rollback images are kept. |
 | Persistent storage | Volumes | Named volumes or bind mounts (bind mounts of host paths need the administrator role). |
 | Backups (S3) | Backups | Scheduled and on-demand backups of PostgreSQL, MongoDB, Redis and volumes to any S3-compatible destination (Cloudflare R2 works), with retention and restore: see [backups.md](backups.md). The copy in section 3 below is the one-time migration, not your backup. |
-| Notifications | Email and webhook | Email (SMTP or Resend) like Coolify, per-event settings, plus a signed webhook. Discord, Slack and Telegram arrive later. |
+| Notifications | Email, Discord, Slack, Telegram, webhook | Per-event settings; the webhook is signed. |
 
 ## 0. Inventory what you have
 
 In Coolify, write down for every resource: the repository and branch (or image and tag), build method and its commands, port, health check, **all environment variables** (including build-time ones), domains, volumes with their paths, and which database/service it talks to. For the databases: engine, version, database names, users and the size of the data. Coolify shows most of it on the resource page; for environment variables use "Developer view" and copy the `.env` text (it contains secrets: keep it out of chat and tickets).
 
 Decide the cut-over order: databases last (they hold state), stateless applications first.
+
+Applications can be imported (next but one section), so for them this inventory is a check list. Services, databases, volumes and data are not imported.
 
 ## 1. Install Aethera on the new server
 
@@ -37,14 +42,26 @@ Back up `/opt/aethera/.env`. See [install.md](install.md) for the details and fo
 
 **One server.** If Aethera must run on the machine Coolify is on today, both want ports 80 and 443 (Coolify's proxy and Aethera's Traefik). Stop Coolify's proxy first (`docker stop coolify-proxy`), which takes Coolify's applications offline: only do this for a short, planned cut-over, never for a rehearsal. Prefer a second server.
 
+## Import the applications
+
+Settings > Import (administrators) reads Coolify's API and creates the applications in Aethera, with their projects and environments, build settings, port, health check, resource limits, deploy commands, watch paths and environment variables.
+
+1. In Coolify, enable API access and create a token with the permissions `read` and `read:sensitive` (without the second one Coolify does not give out variable values). Delete the token afterwards.
+2. In Aethera, enter Coolify's address and the token and press *Look at Coolify*. Nothing changes yet: you get the list of applications, what each one will become, and a warning for every setting that cannot be carried over.
+3. Choose the applications and the server, and import. **Nothing is deployed and automatic deploys are off**, so Coolify keeps serving.
+
+Not imported, so set them up by hand (the steps below): services and databases (create them from templates), persistent storage (Coolify's API does not list it: check the *Persistent Storage* page of every application), deploy keys and private repository access (add a Git credential or connect a GitHub App before the import and pick it there), basic auth, custom labels and docker options, command health checks, and variables Coolify only showed once. Coolify's preview variables are skipped.
+
+Variables whose names look like passwords, tokens or keys become secrets. Check them, and replace the database and Redis host names with the names of your new services before the first deployment. Domains are left out unless you tick *Add the domains too*: do that only once DNS points at Aethera or a DNS provider is set up (see Cloudflare below).
+
 ## 2. Recreate the stack in Aethera
 
 Use temporary hostnames under a domain you control (for example `*.new.example.com`, set as the server's wildcard domain) so nothing collides with production names, or just the automatic sslip.io domains, which need no DNS at all.
 
 1. **Project** per Coolify project (Projects > New, pick a template or start empty) with an environment `production` (and `development` for T1API dev).
 2. **Services first**, so applications can reach them. Services > New from template: PostgreSQL (same major version as production), Redis, InfluxDB, Grafana, Prometheus. Applications in the same environment reach a service by its name on a shared network: `postgres:5432`, `redis:6379`. Nothing is published on the server's ports unless you add a published port to the service. Open each service to see the generated credentials (Environment tab, reveal needs an administrator) and its connection string.
-3. **Applications** (Applications > New): repository or image, build method (detected for you; a Dockerfile in the repository wins), environment, server, domain, then deploy.
-   - Paste the environment from your inventory with *Import .env* in the Environment tab. Mark secrets as secret. Replace the old database and Redis hosts with the service names above.
+3. **Applications** (imported, or Applications > New): repository or image, build method (detected for you; a Dockerfile in the repository wins), environment, server, domain, then deploy.
+   - Paste the environment from your inventory with *Import .env* in the Environment tab. Check which names are ticked as **secret** (names that look like passwords, tokens or keys are preselected); those are stored encrypted and masked. Replace the old database and Redis hosts with the service names above.
    - **Domain**: like Coolify, an application without one gets an automatic domain, `<name>-<id>.<server ip>.sslip.io` (or `<name>-<id>.<wildcard>` once you set the server's *Wildcard domain*, Coolify's setting of the same name, in Servers > Settings). Use it to test before DNS moves; add your own domain next to it and remove it when you are done.
    - **Port**: leave it empty and Aethera uses the port the image `EXPOSE`s (Coolify's "Ports Exposes"); set it when the application listens elsewhere.
    - **Health check**: set the path the application answers on (or TCP); without one the container must stay up (and pass its image's `HEALTHCHECK`). Aethera only switches traffic once it passes: the old version keeps serving until then, and a failed deployment starts the old one again even when the application has to be recreated.
@@ -53,7 +70,7 @@ Use temporary hostnames under a domain you control (for example `*.new.example.c
 
 Things Coolify does that you may rely on and that need a decision:
 
-- **Docker Compose applications**: choose the compose source *Git repository* and give the path of the file in it (default `docker-compose.yml`); Aethera reads it from the repository on every deployment, so the file in Git is the source of truth, and `build:` services are built from the repository too. Pasting the file into the application is still possible for a file that is not in Git. Each compose service can have its own domains. The application's environment variables are available to the file's `${VAR}` interpolation; reference them with `environment:` or `env_file:` for the containers to see them.
+- **Docker Compose applications**: choose the compose source *Git repository* and give the path of the file in it (default `docker-compose.yml`); Aethera reads it from the repository on every deployment, so the file in Git is the source of truth, and `build:` services are built from the repository too. Pasting the file into the application is still possible for a file that is not in Git. Each compose service can have its own domains. Coolify files often need three changes: remove `traefik.*` labels (give the service a domain in Aethera instead); in a file read from Git, do not publish ports below 1024 or Aethera's own (2375, 2376, 5080, 9443); and do not point a volume or network at a hand-made Docker name with `name:` (an existing one that the project did not create is refused: let Aethera create it and copy the data into it). The application's environment variables are available to the file's `${VAR}` interpolation; reference them with `environment:` or `env_file:` for the containers to see them.
 - **Private registries**: Registries > New, then pick the registry in the application.
 - **Scheduled tasks / cron**: a task runs a command inside the workload's container on a cron schedule (Scheduled tasks tab, history with logs, email on failure). A cron on the host that runs `docker exec` maps directly to it.
 - **Backups to S3**: set up a destination and a schedule per service (see [backups.md](backups.md)) before the cut-over, so the first scheduled backup of the new services exists before you switch DNS.

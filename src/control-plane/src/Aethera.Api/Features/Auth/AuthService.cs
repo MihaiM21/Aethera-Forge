@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Aethera.Api.Http.Errors;
 using Aethera.Api.Security;
 using Aethera.Domain;
@@ -18,9 +20,15 @@ public sealed class AuthService(
     SessionCookies cookies,
     IOptionsMonitor<AuthOptions> options,
     TwoFactorService twoFactor,
-    TwoFactorChallenge challenges)
+    TwoFactorChallenge challenges,
+    IConfiguration configuration)
 {
     // ---- setup -------------------------------------------------------------------------------------------------------------------
+
+    public const string SetupTokenKey = "Aethera:Setup:Token";
+
+    /// <summary>The token first-run setup asks for (<c>AETHERA_SETUP_TOKEN</c>, set by the installer), or null.</summary>
+    public string? SetupToken => configuration[SetupTokenKey]?.Trim() is { Length: > 0 } token ? token : null;
 
     /// <summary>True while no user exists. Soft-deleted users count, so deleting every account never reopens setup.</summary>
     public async Task<bool> IsSetupRequiredAsync(CancellationToken cancellationToken) =>
@@ -34,6 +42,9 @@ public sealed class AuthService(
     public async Task<MeResponse> SetupAsync(SetupRequest request, HttpContext http, CancellationToken cancellationToken)
     {
         if (!await IsSetupRequiredAsync(cancellationToken)) throw new ApiProblemException(AuthProblems.SetupCompleted());
+        if (SetupToken is { } expected && !CryptographicOperations.FixedTimeEquals(
+                SHA256.HashData(Encoding.UTF8.GetBytes(request.SetupToken?.Trim() ?? "")), SHA256.HashData(Encoding.UTF8.GetBytes(expected))))
+            throw new ApiProblemException(AuthProblems.SetupTokenInvalid());
 
         var now = clock.UtcNow;
         var user = new User(request.Email, request.DisplayName.Trim());
@@ -255,7 +266,11 @@ public sealed class AuthService(
         await db.SaveChangesAsync(cancellationToken);
 
         var revoked = await sessions.RevokeAllAsync(user.Id, exceptSessionId: sessionId, cancellationToken);
-        await audit.RecordAsync("auth.password.changed", "user", user.Id, new { revokedSessions = revoked }, cancellationToken);
+        var revokedTokens = 0;
+        if (request.RevokeApiTokens)
+            revokedTokens = await db.ApiTokens.Where(t => t.CreatedByUserId == user.Id && t.RevokedAt == null)
+                .ExecuteUpdateAsync(set => set.SetProperty(t => t.RevokedAt, now).SetProperty(t => t.UpdatedAt, now), cancellationToken);
+        await audit.RecordAsync("auth.password.changed", "user", user.Id, new { revokedSessions = revoked, revokedTokens }, cancellationToken);
     }
 
     // ---- helpers -----------------------------------------------------------------------------------------------------------------

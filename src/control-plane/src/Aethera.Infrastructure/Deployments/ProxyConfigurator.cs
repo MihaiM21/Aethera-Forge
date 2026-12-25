@@ -52,7 +52,7 @@ public static class ProxyConfigurator
 
         ControlPlaneRoute? controlPlane = null;
         if (settings.Dashboard.Domain is { Length: > 0 } domain && await ProxySettingsStore.DashboardServerIdAsync(db, settings.Dashboard, ct) == serverId)
-            controlPlane = new ControlPlaneRoute(domain, settings.Dashboard.Https);
+            controlPlane = new ControlPlaneRoute(domain, settings.Dashboard.Https) { TrustToken = options.TrustToken };
 
         return proxy.BuildEnsureCommand(new ProxySettings(settings.Acme.AcmeEmail, options.Network, options.Version, settings.Acme.Staging)
         {

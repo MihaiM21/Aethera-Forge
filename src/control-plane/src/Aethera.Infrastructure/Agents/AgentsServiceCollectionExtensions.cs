@@ -55,6 +55,7 @@ public static class AgentsServiceCollectionExtensions
         services.TryAddSingleton<AgentEventIngestor>();
         services.TryAddSingleton<AgentDiscoveryStore>();
         services.TryAddSingleton<AgentCommandDispatcher>();
+        services.TryAddSingleton<Terminal.TerminalBroker>();
         services.TryAddSingleton<AgentSessionHandler>();
         services.TryAddSingleton<MetricsRetentionService>();
         services.TryAddSingleton<IReachabilityProbe, TcpReachabilityProbe>();

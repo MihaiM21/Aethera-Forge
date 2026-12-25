@@ -81,6 +81,7 @@ api.MapContributors();         // test/extension seam
 app.MapGitWebhooks();          // WP3.4: POST /webhooks/git/{endpointId} (anonymous, signature-verified)
 app.MapJobsHubs();             // WP1.3: /hubs/* (SignalR) at the root
 app.MapAgentGateway();         // WP2.2: AgentService + EnrollmentService (gRPC, mTLS listener only)
+app.MapTerminals();            // ADR 0016: the web terminal, GET /hubs/terminal/{workloadId}
 app.UseAetheraStaticWeb();     // ADR 0005: the Next.js export, for every path no endpoint claimed
 
 app.Run();

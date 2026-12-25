@@ -4,6 +4,36 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+Database migrations `AddGitCredentialHost`, `AddPreviewIsolationAndWebhookReplay`, `AddDeployHooksAndWatchPaths`, `AddSharedVariables`, `AddChatNotificationChannels` and `AddGitHubApps`. Update the control plane and the agents together.
+
+### Added
+- **Import from Coolify** (Settings > Import, administrators): a preview that changes nothing, then creation of the chosen applications with their projects, environments, settings and variables. Nothing is deployed and automatic deploys stay off. Services, databases and volumes are not imported ([migration guide](docs/migration-from-coolify.md)).
+- **Commands before and after a deployment** (application > Build): the first runs in the version that is running now, the second in the new one once it is healthy, for example migrations. A failure fails the deployment and the previous version keeps serving (compose applications have no automatic way back). Previews do not run them. They need the agent, not an SSH server.
+- **Web terminal**: administrators open a shell in a running container from the browser. Audited (not recorded), limited in number and time, and a server can refuse it in `agent.yaml` (`disable_terminal`). Needs an updated agent (ADR 0016).
+- **GitHub App** (Settings > Git credentials > Connect GitHub): created on GitHub from Aethera, clones private repositories with one-repository tokens, and deploys on push and previews pull requests without a webhook per repository (ADR 0015).
+- **Discord, Slack and Telegram notification channels** (Settings > Notifications). The webhook URL or bot token is stored as a secret and never returned; event text cannot mention people or channels.
+- **Shared variables** of a project or an environment (project page). An application's variable refers to them with `{{project.NAME}}` or `{{environment.NAME}}`, alone or inside a longer value; a value that contains a secret stays a secret, and previews without production sharing do not get it.
+- **Watch paths:** a git push deploys only when a changed file matches. When the payload does not list every changed file (force push, new branch, very large push), it deploys.
+
+### Security
+- **A git credential is only used for its own server.** Credentials have a `host` (`github.com` and `gitlab.com` by default, required for a generic provider). The migration fills it from the applications that use each credential; where they disagree, or a generic credential is unused, an administrator sets it under Settings > Git before the credential works again. The agent sends a token only to the repository's own host and limits git to the `http`, `https`, `ssh` and `git` transports.
+- **A registry's password is only used for images of that registry.** Write the image with the registry's host (`ghcr.io/you/app`); an application whose image is on another host than its registry no longer deploys (`registry.host_mismatch`).
+- **Routing labels are Aethera's.** Compose files may not set `traefik.*` or `aethera.*` labels (`compose.label_managed`), and images that carry `traefik.*` labels are not started. Give the service a domain instead, or use an application's custom labels (administrators).
+- **Compose projects cannot take over what is not theirs.** An existing volume or network of another project is refused; a repository's compose file may not publish privileged ports or Aethera's own, or declare networks named `aethera-*`.
+- **The UI behind its domain sees the real client and https without configuration.** Aethera's proxy adds a secret header to the control plane's route, so live updates, the `__Host-` cookie, the login rate limit and audit addresses work with `AETHERA_TRUSTED_PROXIES` empty.
+- **Previews are isolated from production.** A preview gets the plain and preview-only variables, not the application's secrets, and does not join its networks. An administrator can turn on *Give previews the application's secrets and networks* (never applies to forks). This is off for existing applications too: previews that need a database need a preview variable pointing at one, or that setting.
+- **Smaller fixes:** the agent remembers SSH host keys of repositories without pinned ones; over HTTPS only the `__Host-` cookie is accepted; `aethera reset-password` also revokes the user's API tokens (changing the password in Settings can, on request); git webhooks are rate limited and a repeated payload is ignored for 24 hours; webhook secrets have their own purpose.
+- **A new installation is closed by default.** First-run setup asks for the installer's setup token, and with `--domain`, `--admin-email` and the local agent the plain HTTP port listens on 127.0.0.1 only (`--expose-http` keeps it open). Existing installations keep their settings; `aethera doctor` points out what is still open.
+
+### Changed
+- `POST /api/v1/git-credentials` requires `host` for a generic provider; new `PATCH /api/v1/git-credentials/{id}`.
+- **Import .env** stores the names you tick as secrets (`secretKeys` in the API) and replaces existing plain values when asked (ticked by default in the UI). A plain variable can be turned into a secret from its edit dialog.
+
+### Fixed
+- *Import .env* skipped every variable that already existed although the dialog said it updates them.
+- Adding a secret variable again after deleting it no longer fails because the old secret still has the name.
+- *Import .env* no longer fails for a secret whose variable name is very long.
+
 ## [0.3.0] - 2026-12-22
 
 Update with *Update to 0.3.0* in Settings or `aethera update`. No database migration. Additive agent protocol v1 fields (`Welcome.control_plane_endpoints`, `ComposeUp.selective`): older agents keep working, and updating agents enables multi-endpoint failover, mesh persistence, disk guardrail, and selective Compose deploys.

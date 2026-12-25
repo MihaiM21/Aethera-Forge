@@ -14,7 +14,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { resourcesApi, type ResourcesApi } from "@/lib/resources/api";
 import { repoLabel } from "@/lib/resources/status";
-import type { BuildCandidate, GitCredential, Project, Registry } from "@/lib/resources/types";
+import type { BuildCandidate, GitCredential, GitHubRepository, Project, Registry } from "@/lib/resources/types";
 import {
   applyCandidate,
   BUILD_METHODS,
@@ -39,6 +39,32 @@ import { cn } from "@/lib/utils";
 import { navigateTo } from "@/lib/navigate";
 
 type Progress = { label: string; state: "pending" | "running" | "done" | "failed"; error?: string };
+
+/** The repositories the GitHub App may read: choosing one fills in the URL and the branch. */
+function RepositoryPicker({ api, credentialId, value, onPick }: { api: ResourcesApi; credentialId: string; value: string; onPick: (r: GitHubRepository) => void }) {
+  const repos = useLoaded(() => api.gitCredentials.repositories(credentialId), [credentialId]);
+  return (
+    <Field label="Repository" hint={repos.error ? undefined : "Missing one? Add it to the app's installation on GitHub."} error={repos.error ? errorMessage(repos.error) : undefined}>
+      {(c) => (
+        <NativeSelect
+          {...c}
+          value={repos.data?.items.some((r) => r.cloneUrl === value) ? value : ""}
+          onChange={(e) => {
+            const picked = repos.data?.items.find((r) => r.cloneUrl === e.target.value);
+            if (picked) onPick(picked);
+          }}
+        >
+          <option value="">{repos.loading ? "Loading repositories..." : "Choose a repository"}</option>
+          {(repos.data?.items ?? []).map((r) => (
+            <option key={r.fullName} value={r.cloneUrl}>
+              {r.fullName}
+            </option>
+          ))}
+        </NativeSelect>
+      )}
+    </Field>
+  );
+}
 
 function useLoaded<T>(load: () => Promise<T>, deps: React.DependencyList): { data?: T; error?: unknown; loading: boolean } {
   const [state, setState] = React.useState<{ data?: T; error?: unknown; loading: boolean }>({ loading: true });
@@ -286,9 +312,19 @@ export function CreateApplicationWizard({ api = resourcesApi, servers = serversA
                     )}
                   </Field>
                 </div>
+                {creds.data?.items.find((g) => g.id === s.credentialId)?.gitHubApp && (
+                  <RepositoryPicker
+                    key={s.credentialId}
+                    api={api}
+                    credentialId={s.credentialId}
+                    value={s.repoUrl}
+                    onPick={(r) => set({ repoUrl: r.cloneUrl, branch: r.defaultBranch, autoDeploy: true, ...suggestFrom(s, suggestName(r.cloneUrl)) })}
+                  />
+                )}
                 <label className="flex items-center gap-3 text-sm">
                   <Switch checked={s.autoDeploy} onCheckedChange={(v) => set({ autoDeploy: v })} aria-label="Deploy on push" />
-                  Deploy automatically when this branch is pushed (needs the webhook set up later)
+                  Deploy automatically when this branch is pushed
+                  {creds.data?.items.find((g) => g.id === s.credentialId)?.gitHubApp ? " (the GitHub App sends the pushes)" : " (needs the webhook set up later)"}
                 </label>
               </div>
             )}

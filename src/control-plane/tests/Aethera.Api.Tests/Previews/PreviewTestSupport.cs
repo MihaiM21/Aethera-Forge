@@ -211,7 +211,7 @@ public sealed class PreviewHarness(PreviewsFixture fixture)
         string? credentialId = null;
         if (withCredential)
         {
-            var credential = await tenant.Admin.CreateAsync("/api/v1/git-credentials", new { name = Tenant.Unique("gh"), kind = "token", provider = provider == GitProvider.GitLab ? "gitLab" : "gitHub", username = "bot", value = "ghp_PREVIEWTOKEN123" });
+            var credential = await tenant.Admin.CreateAsync("/api/v1/git-credentials", new { name = Tenant.Unique("gh"), kind = "token", provider = provider == GitProvider.GitLab ? "gitLab" : "gitHub", username = "bot", value = "ghp_PREVIEWTOKEN123", host = "github.com" });
             credentialId = credential.Id();
         }
 

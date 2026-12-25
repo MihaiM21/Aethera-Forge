@@ -48,6 +48,12 @@ public sealed record ImportEnvVarsRequest
 
     public bool? IsBuildTime { get; init; }
     public bool? IsRuntime { get; init; }
+
+    /// <summary>
+    /// Names from <c>content</c> to store as secrets (encrypted, masked) instead of plain values. Each gets a secret scoped to this
+    /// workload; an API token also needs <c>secrets:write</c>.
+    /// </summary>
+    public IReadOnlyList<string>? SecretKeys { get; init; }
 }
 
 public sealed record EnvVarResponse(
@@ -90,6 +96,7 @@ public sealed class ImportEnvVarsValidator : AbstractValidator<ImportEnvVarsRequ
     public ImportEnvVarsValidator()
     {
         RuleFor(x => x.Content).NotNull().MaximumLength(10 * 1024 * 1024);
+        RuleForEach(x => x.SecretKeys).NotEmpty().MaximumLength(255);
     }
 }
 
@@ -134,7 +141,8 @@ internal static class EnvVarEndpoints
             .WithName($"delete{pascal}EnvVar").RequireWrite();
 
         group.MapPost("/import", (Guid workloadId, ImportEnvVarsRequest request, HttpContext http, AetheraDbContext db, ICurrentActor actor,
-                IAuditLog audit, CancellationToken ct) => Import(isApplication, workloadId, request, http, db, actor, audit, ct))
+                IAuditLog audit, SecretVault vault, CancellationToken ct) =>
+                Import(isApplication, workloadId, request, http, db, actor, audit, vault, ct))
             .WithName($"import{pascal}EnvVars").Validate<ImportEnvVarsRequest>()
             .WithMetadata(new RequestSizeLimitAttribute(10 * 1024 * 1024)).RequireWrite();
 
@@ -171,6 +179,7 @@ internal static class EnvVarEndpoints
 
         Secret? secret = null;
         if (request.SecretId is { } secretId) secret = await db.RequireSecretForWorkloadAsync(actor, org, secretId, workload, "/secretId", ct);
+        await SharedVariableEndpoints.EnsureReferencesAllowedAsync(db, actor, workload, request.Value, ct);
         var variable = new EnvironmentVariable
         {
             WorkloadId = workload.Id, Key = key, Value = request.Value, SecretId = secret?.Id, Secret = secret,
@@ -232,6 +241,8 @@ internal static class EnvVarEndpoints
             variable.SecretId = secretId;
         }
 
+        if (value != variable.Value)
+            await SharedVariableEndpoints.EnsureReferencesAllowedAsync(db, actor, await FindWorkloadAsync(db, org, isApplication, workloadId, ct), value, ct);
         variable.Value = value;
         if (patch.Has("isBuildTime") && body.IsBuildTime is { } build) variable.IsBuildTime = build;
         if (patch.Has("isRuntime") && body.IsRuntime is { } runtime) variable.IsRuntime = runtime;
@@ -258,9 +269,12 @@ internal static class EnvVarEndpoints
 
     private static async Task<Ok<ImportEnvVarsResponse>> Import(
         bool isApplication, Guid workloadId, ImportEnvVarsRequest request, HttpContext http, AetheraDbContext db, ICurrentActor actor,
-        IAuditLog audit, CancellationToken ct)
+        IAuditLog audit, SecretVault vault, CancellationToken ct)
     {
-        var workload = await FindWorkloadAsync(db, actor.Org(), isApplication, workloadId, ct);
+        var org = actor.Org();
+        var secretKeys = (request.SecretKeys ?? []).ToHashSet(StringComparer.Ordinal);
+        if (secretKeys.Count > 0) ManagedSecrets.RequireTokenScope(actor);
+        var workload = await FindWorkloadAsync(db, org, isApplication, workloadId, ct);
         var (values, errors) = DotEnv.Parse(request.Content!);
         if (errors.Count > 0)
             throw new ApiProblemException(ApiProblems.Validation(errors.Take(50).Select(e =>
@@ -269,18 +283,43 @@ internal static class EnvVarEndpoints
             throw new ApiProblemException(ApiProblems.Validation([FieldError.AtPointer("/content", "too_long",
                 $"A value is longer than {EnvVarRules.MaxValueLength} characters.")]));
 
+        if (secretKeys.Except(values.Select(v => v.Key)).FirstOrDefault() is { } unknown)
+            throw new ApiProblemException(ApiProblems.Validation([FieldError.AtPointer("/secretKeys", "invalid",
+                $"'{unknown}' is not a variable of the file.")]));
+
+        // A value stored as a secret is taken literally; a plain one may refer to shared variables.
+        foreach (var (key, value) in values.Where(v => !secretKeys.Contains(v.Key)))
+            await SharedVariableEndpoints.EnsureReferencesAllowedAsync(db, actor, workload, value, ct);
+
         var overwrite = request.Overwrite ?? false;
         var existing = await db.EnvironmentVariables.Where(v => v.WorkloadId == workload.Id && !v.IsPreview).ToDictionaryAsync(v => v.Key, ct);
         var created = new List<string>();
         var updated = new List<string>();
         var skipped = new List<string>();
+        var secretNames = secretKeys.Count == 0
+            ? []
+            : (await db.Secrets.Where(s => s.OrganizationId == org && s.WorkloadId == workload.Id).Select(s => s.Name).ToListAsync(ct))
+                .ToHashSet(StringComparer.Ordinal);
+
+        Secret NewSecret(string key, string value)
+        {
+            // The name the UI gives a secret variable; numbered when a deleted variable left one behind.
+            // A secret name holds 200 characters; leave room for the number that keeps it unique.
+            var stem = $"{workload.Slug}_{key}";
+            if (stem.Length > 190) stem = stem[..190];
+            var name = stem;
+            for (var i = 2; !secretNames.Add(name); i++) name = $"{stem}_{i}";
+            return vault.Create(org, name, null, value, workloadId: workload.Id);
+        }
+
         foreach (var (key, value) in values)
         {
             if (!existing.TryGetValue(key, out var variable))
             {
+                var secret = secretKeys.Contains(key) ? NewSecret(key, value) : null;
                 db.EnvironmentVariables.Add(new EnvironmentVariable
                 {
-                    WorkloadId = workload.Id, Key = key, Value = value,
+                    WorkloadId = workload.Id, Key = key, Value = secret is null ? value : null, SecretId = secret?.Id,
                     IsBuildTime = request.IsBuildTime ?? false, IsRuntime = request.IsRuntime ?? true,
                 });
                 created.Add(key);
@@ -291,7 +330,16 @@ internal static class EnvVarEndpoints
             }
             else
             {
-                variable.Value = value;
+                if (secretKeys.Contains(key))
+                {
+                    variable.SecretId = NewSecret(key, value).Id;
+                    variable.Value = null;
+                }
+                else
+                {
+                    variable.Value = value;
+                }
+
                 if (request.IsBuildTime is { } build) variable.IsBuildTime = build;
                 if (request.IsRuntime is { } runtime) variable.IsRuntime = runtime;
                 updated.Add(key);
@@ -299,7 +347,7 @@ internal static class EnvVarEndpoints
         }
 
         await audit.RecordAsync("env_var.imported", isApplication ? "application" : "service", workload.Id,
-            new { created = created.Count, updated = updated.Count, skipped = skipped.Count, overwrite }, ct);
+            new { created = created.Count, updated = updated.Count, skipped = skipped.Count, secrets = secretKeys.Count, overwrite }, ct);
         return TypedResults.Ok(new ImportEnvVarsResponse(created, updated, skipped));
     }
 

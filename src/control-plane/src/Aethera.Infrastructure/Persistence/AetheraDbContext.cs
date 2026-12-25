@@ -46,6 +46,7 @@ public sealed class AetheraDbContext(DbContextOptions<AetheraDbContext> options,
     public DbSet<WebhookDelivery> WebhookDeliveries => Set<WebhookDelivery>();
     public DbSet<WorkloadPort> WorkloadPorts => Set<WorkloadPort>();
     public DbSet<EnvironmentVariable> EnvironmentVariables => Set<EnvironmentVariable>();
+    public DbSet<SharedVariable> SharedVariables => Set<SharedVariable>();
     public DbSet<Volume> Volumes => Set<Volume>();
     public DbSet<Network> Networks => Set<Network>();
     public DbSet<WorkloadNetwork> WorkloadNetworks => Set<WorkloadNetwork>();

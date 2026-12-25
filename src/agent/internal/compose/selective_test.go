@@ -137,7 +137,11 @@ func TestSelectiveSingleServiceChangeAndBuildContext(t *testing.T) {
 		t.Fatalf("build args = %q, want only api", buildArgs)
 	}
 	upArgs := strings.Join(ups[0].Args, " ")
-	for _, want := range []string{"up -d --no-deps", "--pull missing", "--wait --wait-timeout 30"} {
+	// The pull policy applies when the containers are created; up then starts exactly those.
+	if create := strings.Join(lastCall(r, "create").Args, " "); !strings.Contains(create, "--pull missing") || !strings.HasSuffix(create, " api") {
+		t.Errorf("create args = %q", create)
+	}
+	for _, want := range []string{"up -d --no-deps", "--pull never", "--wait --wait-timeout 30"} {
 		if !strings.Contains(upArgs, want) {
 			t.Errorf("up args missing %q: %s", want, upArgs)
 		}

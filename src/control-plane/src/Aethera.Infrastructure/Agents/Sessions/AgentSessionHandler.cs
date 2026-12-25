@@ -29,7 +29,7 @@ namespace Aethera.Infrastructure.Agents.Sessions;
 public sealed class AgentSessionHandler(
     AgentSessionRegistry registry, AgentCommandDispatcher dispatcher, ServerStatusService status, AgentMetricsIngestor metrics, AgentLogIngestor logs,
     AgentEventIngestor events, AgentDiscoveryStore discovery, IInternalCa ca, IServiceScopeFactory scopes, AgentAudit audit, IClock clock, TimeProvider time,
-    IOptions<AgentGatewayOptions> options, ILogger<AgentSessionHandler> logger)
+    Terminal.TerminalBroker terminals, IOptions<AgentGatewayOptions> options, ILogger<AgentSessionHandler> logger)
 {
     private readonly AgentGatewayOptions _options = options.Value;
 
@@ -85,6 +85,7 @@ public sealed class AgentSessionHandler(
         finally
         {
             session.Abandon();
+            terminals.SessionEnded(session);
             queue.Writer.TryComplete();
             // A goodbye that is still queued (protocol violation found by the reader) must reach the agent before the pump is stopped.
             if (session.SentDisconnect is not null) await Task.WhenAny(pump, Task.Delay(TimeSpan.FromSeconds(2), CancellationToken.None));
@@ -164,6 +165,9 @@ public sealed class AgentSessionHandler(
                     case P.AgentMessage.PayloadOneofCase.CommandAck: dispatcher.OnAck(state, message.CommandAck); break;
                     case P.AgentMessage.PayloadOneofCase.CommandProgress: dispatcher.OnProgress(state, message.CommandProgress); break;
                     case P.AgentMessage.PayloadOneofCase.Pong: OnPong(session, message.Pong); break;
+                    // Not through the queue: keystroke echo must not wait behind database work.
+                    case P.AgentMessage.PayloadOneofCase.TerminalOutput: terminals.OnOutput(session, message.TerminalOutput); break;
+                    case P.AgentMessage.PayloadOneofCase.TerminalExit: terminals.OnExit(session, message.TerminalExit); break;
                     case P.AgentMessage.PayloadOneofCase.Hello:
                         session.Close(new P.Disconnect { Reason = P.DisconnectReason.ProtocolViolation, Message = "Hello may only be sent once per stream." });
                         return;
@@ -309,19 +313,20 @@ public sealed class AgentSessionHandler(
         try
         {
             var hello = session.Hello;
+            // Resume log streams the agent still serves from our last durable sequence. First: the agent is waiting for this, and a
+            // failure of the bookkeeping below (a quick reconnect racing the old session's disconnect) must not stall its logs.
+            foreach (var streamId in hello.ActiveLogStreamIds)
+            {
+                var acked = await logs.LastDurableSequenceAsync(session, state, streamId, cancellationToken);
+                session.Send(new P.ControlMessage { LogFlowControl = new P.LogFlowControl { StreamId = streamId, AckedSequence = (ulong)acked, WindowBytes = (ulong)_options.LogInitialWindowBytes } });
+            }
+
             await status.AgentConnectedAsync(session.ServerId, hello.AgentVersion, hello.Os, hello.Architecture, cancellationToken);
             await SyncCertificatesAsync(session, cancellationToken);
             await audit.RecordAsync("agent.connected", "server", session.ServerId,
                 new { sessionId = session.SessionId, agentVersion = hello.AgentVersion, os = hello.Os, architecture = hello.Architecture, processId = hello.ProcessId, reconnectAttempt = hello.ReconnectAttempt },
                 AuditActorType.Agent, cancellationToken: cancellationToken);
             state.Events.Publish(new ServerEvent(session.ServerId, ServerEventKind.AgentConnected, clock.UtcNow));
-
-            // Resume log streams the agent still serves from our last durable sequence.
-            foreach (var streamId in hello.ActiveLogStreamIds)
-            {
-                var acked = await logs.LastDurableSequenceAsync(session, state, streamId, cancellationToken);
-                session.Send(new P.ControlMessage { LogFlowControl = new P.LogFlowControl { StreamId = streamId, AckedSequence = (ulong)acked, WindowBytes = (ulong)_options.LogInitialWindowBytes } });
-            }
 
             await dispatcher.ReconcileAsync(state, session, cancellationToken);
             MaybeSendCertificateHint(session);

@@ -142,6 +142,8 @@ public sealed class RegexAnchorRegressionTests
             if (!(ns.StartsWith("Aethera.Api.Features.Resources", StringComparison.Ordinal)
                   || ns.StartsWith("Aethera.Api.Features.Auth", StringComparison.Ordinal) || ns.StartsWith("Aethera.Api.Http", StringComparison.Ordinal)
                   || ns.StartsWith("Aethera.Domain", StringComparison.Ordinal))) continue;
+            // It finds {{project.KEY}} inside a longer value and replaces it: a search, not a validator.
+            if (method.DeclaringType == typeof(Aethera.Domain.SharedVariableReferences)) continue;
 
             var pattern = method.GetCustomAttribute<GeneratedRegexAttribute>()!.Pattern;
             checkedPatterns++;

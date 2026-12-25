@@ -187,6 +187,37 @@ describe("Settings > Notifications: channels", () => {
     await waitFor(() => expect(screen.queryByLabelText("Signing secret")).not.toBeInTheDocument());
   });
 
+  it("creates a Telegram channel from a bot token and a chat ID", async () => {
+    const create = vi.fn().mockResolvedValue(makeChannel({ id: "ch-4", name: "Phone", kind: "telegram", chatId: "-100123", hasWebhookSecret: true }));
+    render(<NotificationsSettingsTab api={settingsApi({ channels: { create } })} resources={resources} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Add channel" }));
+    const dialog = await screen.findByRole("dialog");
+
+    await userEvent.type(within(dialog).getByLabelText("Name"), "Phone");
+    await userEvent.click(within(dialog).getByRole("radio", { name: "telegram" }));
+    expect(within(dialog).getByRole("button", { name: "Add channel" })).toBeDisabled();
+    await userEvent.type(within(dialog).getByLabelText("Bot token"), "123:token");
+    await userEvent.type(within(dialog).getByLabelText("Chat ID"), "-100123");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add channel" }));
+
+    await waitFor(() => expect(create).toHaveBeenCalled());
+    expect(create.mock.calls[0][0]).toMatchObject({ kind: "telegram", botToken: "123:token", chatId: "-100123" });
+    expect(create.mock.calls[0][0]).not.toHaveProperty("webhookUrl");
+  });
+
+  it("keeps the stored URL of a chat channel when the field is left empty", async () => {
+    const channel = makeChannel({ id: "ch-5", name: "Ops", kind: "discord", webhookUrl: null, hasWebhookSecret: true });
+    const update = vi.fn().mockResolvedValue(channel);
+    const list = vi.fn().mockResolvedValue({ items: [channel], nextCursor: null });
+    render(<NotificationsSettingsTab api={settingsApi({ channels: { list, update } })} resources={resources} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Edit Ops" }));
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(update).toHaveBeenCalled());
+    expect(update.mock.calls[0][1]).not.toHaveProperty("webhookUrl");
+  });
+
   it("sends a test to a channel and shows the outcome under it", async () => {
     const test = vi.fn().mockResolvedValue({ ok: false, error: "The channel has no recipients." });
     render(<NotificationsSettingsTab api={settingsApi({ channels: { test } })} resources={resources} />);

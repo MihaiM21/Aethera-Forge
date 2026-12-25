@@ -13,7 +13,8 @@ public sealed record PreviewSnapshotResult(DeploymentSnapshot Snapshot, IReadOnl
 /// Freezes the configuration of a pull request preview (ADR 0012): the application's own configuration with the pull request's repository, branch
 /// and head commit, the preview's variables over the regular ones, and its own names, volumes and route. It shares nothing with production that a
 /// pull request could damage: no published host ports, no custom labels, no domains of the application, no read-write host paths, and the named
-/// volumes are the preview's own (empty on the first deployment).
+/// volumes are the preview's own (empty on the first deployment). Unless the application shares production with its previews (never with a
+/// fork's), it also gets no secret variables and joins none of the application's networks.
 /// </summary>
 public static class PreviewSnapshotFactory
 {
@@ -42,7 +43,7 @@ public static class PreviewSnapshotFactory
 
         var https = await ProxyConfigurator.AcmeAvailableAsync(db, proxyOptions, ct);
         var commit = deployment.CommitSha ?? preview.HeadSha;
-        return Create(app, preview, commit, hostname, https);
+        return Create(app, preview, commit, hostname, https, await SharedVariableSet.LoadAsync(db, app.EnvironmentId, ct));
     }
 
     /// <summary>The first free host of the preview: <c>pr-&lt;n&gt;-&lt;label&gt;</c>, then the same with the start of the application's id (two applications may share a slug).</summary>
@@ -65,9 +66,11 @@ public static class PreviewSnapshotFactory
     }
 
     /// <summary>The snapshot of the preview. Pure over the loaded application (ports, volumes, domains, environment variables with their secrets, git source, build configuration).</summary>
-    public static PreviewSnapshotResult Create(Application app, PreviewEnvironment preview, string? commitSha, string hostname, bool https)
+    public static PreviewSnapshotResult Create(
+        Application app, PreviewEnvironment preview, string? commitSha, string hostname, bool https, SharedVariableSet? shared = null)
     {
-        var baseSnapshot = DeploymentSnapshotFactory.Create(app);
+        shared ??= SharedVariableSet.Empty;
+        var baseSnapshot = DeploymentSnapshotFactory.Create(app, shared);
         if (baseSnapshot.Git is not { } git)
             throw new UnsupportedSourceException("preview.no_git_source", "A preview needs an application built from a git repository.");
         if (!DeploymentSnapshotFactory.IsSafeBranch(preview.SourceBranch))
@@ -76,12 +79,21 @@ public static class PreviewSnapshotFactory
         var notes = new List<string>();
         var slug = PreviewEnvironment.ResourceSlug(app.Slug, preview.Number);
         if (preview.FromFork)
-            notes.Add($"This pull request comes from a fork ({preview.SourceRepositoryUrl}); its code runs with the application's variables.");
+            notes.Add($"This pull request comes from a fork ({preview.SourceRepositoryUrl}); its code runs with the application's plain and preview variables.");
+        var sharesProduction = app.Previews.ShareProduction && !preview.FromFork;
 
         // Variables: the regular ones, then the preview-only ones over them.
-        var regular = app.EnvironmentVariables.Where(e => !e.IsPreview).ToDictionary(e => e.Key);
+        // A value that refers to a secret shared variable is a secret like any other.
+        var regular = app.EnvironmentVariables.Where(e => !e.IsPreview && (sharesProduction || !shared.Entry(e).IsSecret)).ToDictionary(e => e.Key);
+        var withheld = app.EnvironmentVariables.Where(e => !e.IsPreview && !sharesProduction && shared.Entry(e).IsSecret
+                && !app.EnvironmentVariables.Any(p => p.IsPreview && p.Key == e.Key))
+            .Select(e => e.Key).Order(StringComparer.Ordinal).ToList();
+        if (withheld.Count > 0)
+            notes.Add($"Previews do not get the application's secrets: {string.Join(", ", withheld)}. Add a preview variable with the same name, or share production with previews.");
+        if (!sharesProduction)
+            notes.Add("This preview does not join the application's networks, so it cannot reach the environment's databases and services.");
         foreach (var variable in app.EnvironmentVariables.Where(e => e.IsPreview)) regular[variable.Key] = variable;
-        var env = DeploymentSnapshotFactory.EnvEntries(regular.Values);
+        var env = DeploymentSnapshotFactory.EnvEntries(regular.Values, shared);
 
         // Volumes: the preview's own namespace. A host directory that could be written is left out: a pull request must not touch production data.
         var volumes = new List<VolumeEntry>();
@@ -104,9 +116,9 @@ public static class PreviewSnapshotFactory
 
         // The environment network carries the preview under its own name; names the application took on other networks are not repeated.
         var environmentNetwork = DeploymentSnapshotFactory.EnvironmentNetwork(app.EnvironmentId);
-        var networks = baseSnapshot.Networks
-            .Select(n => n with { Aliases = n.DockerName == environmentNetwork ? [slug] : [] })
-            .ToList();
+        var networks = sharesProduction
+            ? baseSnapshot.Networks.Select(n => n with { Aliases = n.DockerName == environmentNetwork ? [slug] : [] }).ToList()
+            : [];
 
         // Which service and port the application's own domain routes to, so the preview routes to the same place.
         var hint = app.Domains.Where(d => !d.IsDeleted && d.RedirectTo is null).OrderByDescending(d => d.IsPrimary).ThenBy(d => d.Hostname, StringComparer.Ordinal).FirstOrDefault();
@@ -126,6 +138,8 @@ public static class PreviewSnapshotFactory
             Networks = networks,
             Domains = [route],
             CustomLabels = null,
+            // A migration from an unmerged pull request must never run by itself, least of all against shared production data.
+            Hooks = null,
             Preview = new PreviewSnapshot(preview.Id, preview.Number),
         };
         return new PreviewSnapshotResult(snapshot, notes);

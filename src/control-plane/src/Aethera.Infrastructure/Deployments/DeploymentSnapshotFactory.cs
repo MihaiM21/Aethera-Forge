@@ -18,9 +18,10 @@ public static class DeploymentSnapshotFactory
     /// and <c>ComposeSource</c>. A <see cref="Service"/> is an image: its snapshot is the template image plus the common parts.
     /// </summary>
     /// <exception cref="UnsupportedSourceException">The source kind has no usable configuration.</exception>
-    public static DeploymentSnapshot Create(Workload workload) => workload switch
+    /// <param name="shared">What the application's <c>{{project.X}}</c> and <c>{{environment.X}}</c> references stand for.</param>
+    public static DeploymentSnapshot Create(Workload workload, SharedVariableSet? shared = null) => workload switch
     {
-        Application app => Create(app),
+        Application app => Create(app, shared),
         Service service => Create(service),
         _ => throw new UnsupportedSourceException("source.unsupported", "This kind of workload cannot be deployed."),
     };
@@ -59,7 +60,7 @@ public static class DeploymentSnapshotFactory
         return colon > reference.LastIndexOf('/') ? (reference[..colon], reference[(colon + 1)..]) : (reference, "latest");
     }
 
-    private static DeploymentSnapshot Common(Workload w, ApplicationSourceKind kind)
+    private static DeploymentSnapshot Common(Workload w, ApplicationSourceKind kind, SharedVariableSet? shared = null)
     {
         var networks = w.Networks.Where(n => n.Network is not null).OrderBy(n => n.Network.DockerName, StringComparer.Ordinal)
             .Select(n => new NetworkEntry(n.Network.DockerName, n.Network.IsInternal, n.Aliases)).ToList();
@@ -82,7 +83,7 @@ public static class DeploymentSnapshotFactory
             WorkloadId = w.Id, EnvironmentId = w.EnvironmentId, Slug = w.Slug, SourceKind = kind,
             Runtime = Runtime(w.Runtime) with { StopTimeoutSeconds = StopTimeoutSeconds(w) },
             // Variables marked "preview only" (ADR 0012) belong to pull request previews: a regular deployment never sees them.
-            Env = EnvEntries(w.EnvironmentVariables.Where(e => !e.IsPreview)),
+            Env = EnvEntries(w.EnvironmentVariables.Where(e => !e.IsPreview), w is Application ? shared ?? SharedVariableSet.Empty : null),
             Ports = w.Ports.OrderBy(p => p.ContainerPort).Select(p => new PortEntry(p.ContainerPort, p.Protocol, p.PublishedPort, p.IsHttp, p.BindScope)).ToList(),
             Volumes = w.Volumes.OrderBy(v => v.Name, StringComparer.Ordinal).Select(v => new VolumeEntry(v.Name, v.MountPath, v.HostPath, v.ReadOnly)).ToList(),
             Domains = w.Domains.Where(d => !d.IsDeleted).OrderBy(d => d.Hostname, StringComparer.Ordinal)
@@ -94,13 +95,16 @@ public static class DeploymentSnapshotFactory
     }
 
     /// <summary>The snapshot entries of environment variables, ordered by key. They hold secret ids and versions, never values.</summary>
-    internal static List<EnvEntry> EnvEntries(IEnumerable<EnvironmentVariable> variables) =>
-        variables.OrderBy(e => e.Key, StringComparer.Ordinal).Select(e => new EnvEntry(
-            e.Key, e.SecretId is null ? e.Value : null, e.SecretId, e.Secret?.CurrentVersion, e.IsBuildTime, e.IsRuntime)).ToList();
+    /// <param name="shared">Null for services, whose values are never read as references.</param>
+    internal static List<EnvEntry> EnvEntries(IEnumerable<EnvironmentVariable> variables, SharedVariableSet? shared) =>
+        variables.OrderBy(e => e.Key, StringComparer.Ordinal).Select(e => shared?.Entry(e)
+            ?? new EnvEntry(e.Key, e.SecretId is null ? e.Value : null, e.SecretId, e.Secret?.CurrentVersion, e.IsBuildTime, e.IsRuntime)).ToList();
 
-    public static DeploymentSnapshot Create(Application app)
+    public static DeploymentSnapshot Create(Application app, SharedVariableSet? shared = null)
     {
-        var s = Common(app, app.SourceKind);
+        var s = Common(app, app.SourceKind, shared);
+        if (app.PreDeployCommand is { Length: > 0 } || app.PostDeployCommand is { Length: > 0 })
+            s = s with { Hooks = new DeployHooks(Blank(app.PreDeployCommand), Blank(app.PostDeployCommand), Blank(app.HookService)) };
 
         switch (app.SourceKind)
         {
@@ -147,6 +151,8 @@ public static class DeploymentSnapshotFactory
                 };
         }
     }
+
+    private static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 
     /// <summary>The service templates of databases: they flush on SIGTERM, so they get 60 seconds before the kill instead of 30.</summary>
     private static readonly HashSet<string> DatabaseTemplates = new(["postgres", "mysql", "mariadb", "redis", "mongodb", "influxdb"], StringComparer.OrdinalIgnoreCase);

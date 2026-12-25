@@ -98,7 +98,9 @@ public sealed class StaticWebMiddleware(RequestDelegate next, StaticWebSite site
 {
     public const string ContentSecurityPolicy =
         "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
-        + "font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+        + "font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; "
+        // github.com: creating a GitHub App is a form posted there (ADR 0015).
+        + "form-action 'self' https://github.com";
 
     public const string ImmutableCache = "public, max-age=31536000, immutable";
 

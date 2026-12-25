@@ -325,6 +325,23 @@ do_doctor() {
     else
       doc_line WARN "grpc-port" "container port 9443 is not published by aethera container"
     fi
+
+    if dc exec -T aethera bash -c "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /api/v1/auth/setup HTTP/1.0\r\n\r\n' >&3 && cat <&3 | grep -q '\"setupRequired\":true,\"tokenRequired\":false'" >/dev/null 2>&1; then
+      doc_line FAIL "first-run-setup" "no owner yet and no setup token: anyone who reaches the UI can take it over. Register now, or set AETHERA_SETUP_TOKEN"
+    else
+      doc_line OK "first-run-setup" "not open to strangers"
+    fi
+  fi
+
+  if [ -n "$(env_get AETHERA_DOMAIN)" ]; then
+    if [ -n "$(env_get AETHERA_HTTP_BIND)" ]; then
+      doc_line OK "http-port" "the plain HTTP port listens on $(env_get AETHERA_HTTP_BIND | sed 's/:$//') only"
+    else
+      doc_line WARN "http-port" "the UI is also served over plain HTTP on port $(env_get AETHERA_HTTP_PORT). Once https://$(env_get AETHERA_DOMAIN) works, set AETHERA_HTTP_BIND=127.0.0.1: in $ENV_FILE and run 'docker compose up -d aethera'"
+    fi
+    [ -n "$(env_get AETHERA_ACME_EMAIL)" ] || doc_line WARN "https" "no AETHERA_ACME_EMAIL: unless it is set in the UI, the domain has no trusted certificate"
+  else
+    doc_line WARN "https" "no AETHERA_DOMAIN: unless one is set in the UI, sign-ins travel over plain HTTP"
   fi
 
   check_disk_path "disk:install" "$DIR"

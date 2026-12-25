@@ -185,7 +185,7 @@ public sealed class PreviewApiTests(PreviewsFixture fixture)
         var job = (await TeardownJobsAsync(preview.Id)).Single();
         Assert.Equal($"preview:{preview.Id}", job.LockKey);
         var again = await app.SendOkAsync("closed", 5, HttpStatusCode.OK);
-        Assert.Equal("ignored", Outcome(again));
+        Assert.Equal("duplicate", Outcome(again)); // the same payload under a new delivery id
         Assert.Single(await TeardownJobsAsync(preview.Id));
 
         // A preview that is gone is gone from the default list, and its URL with it.
@@ -278,6 +278,9 @@ public sealed class PreviewApiTests(PreviewsFixture fixture)
         // A developer cannot turn the setting on; an administrator can.
         var denied = await app.Tenant.Developer.PutAsync($"/api/v1/applications/{app.AppId}/previews/settings", Json.Body(new { enabled = true, allowForks = true }));
         Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        var shareDenied = await app.Tenant.Developer.PutAsync($"/api/v1/applications/{app.AppId}/previews/settings",
+            Json.Body(new { enabled = true, allowForks = false, shareProduction = true }));
+        Assert.Equal(HttpStatusCode.Forbidden, shareDenied.StatusCode);
         var allowed = await app.Tenant.Admin.PutAsync($"/api/v1/applications/{app.AppId}/previews/settings", Json.Body(new { enabled = true, allowForks = true }));
         Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
         Assert.True((await allowed.ReadAsync())["allowForks"]!.GetValue<bool>());

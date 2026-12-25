@@ -978,6 +978,104 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{scopeId}/variables": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listProjectVariables"];
+        put?: never;
+        post: operations["createProjectVariable"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{scopeId}/variables/{variableId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["deleteProjectVariable"];
+        options?: never;
+        head?: never;
+        patch: operations["updateProjectVariable"];
+        trace?: never;
+    };
+    "/api/v1/environments/{scopeId}/variables": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listEnvironmentVariables"];
+        put?: never;
+        post: operations["createEnvironmentVariable"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/environments/{scopeId}/variables/{variableId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["deleteEnvironmentVariable"];
+        options?: never;
+        head?: never;
+        patch: operations["updateEnvironmentVariable"];
+        trace?: never;
+    };
+    "/api/v1/imports/coolify/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** List what a Coolify installation holds and how it would be imported (changes nothing, returns no variable values) */
+        post: operations["previewCoolifyImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/coolify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create the chosen Coolify applications (nothing is deployed) */
+        post: operations["importFromCoolify"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/secrets": {
         parameters: {
             query?: never;
@@ -2022,6 +2120,70 @@ export interface paths {
         delete: operations["deleteGitCredential"];
         options?: never;
         head?: never;
+        patch: operations["updateGitCredential"];
+        trace?: never;
+    };
+    "/api/v1/git-credentials/github-app/manifest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["startGitHubApp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/git-credentials/github-app": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["completeGitHubApp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/git-credentials/{id}/github-app/installation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["refreshGitHubAppInstallation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/git-credentials/{id}/repositories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listGitHubAppRepositories"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
         patch?: never;
         trace?: never;
     };
@@ -3056,6 +3218,7 @@ export interface components {
             createdAt: unknown;
             /** Format: date-time */
             updatedAt: unknown;
+            deploy: components["schemas"]["DeploySettingsResponse"];
             /** Format: uuid */
             buildServerId?: null | string;
             warnings?: null | string[];
@@ -3327,6 +3490,8 @@ export interface components {
         ChangePasswordRequest: {
             currentPassword: string;
             newPassword: string;
+            /** @default false */
+            revokeApiTokens: boolean;
         };
         ChannelResponse: {
             /** Format: uuid */
@@ -3348,10 +3513,15 @@ export interface components {
             /** Format: date-time */
             updatedAt: unknown;
             webhookSecret?: null | string;
+            chatId?: null | string;
         };
         ChannelTestResponse: {
             ok: boolean;
             error: null | string;
+        };
+        CompleteGitHubAppRequest: {
+            code?: null | string;
+            state?: null | string;
         };
         ComposeInspectResponse: {
             services: components["schemas"]["ComposeServiceResponse"][];
@@ -3405,6 +3575,62 @@ export interface components {
         };
         /** @enum {unknown} */
         ContainerRunState: "unspecified" | "created" | "running" | "paused" | "restarting" | "removing" | "exited" | "dead";
+        CoolifyApplicationDto: {
+            sourceId: string;
+            name: string;
+            project: string;
+            environment: string;
+            sourceKind: string;
+            repository: null | string;
+            branch: null | string;
+            image: null | string;
+            domains: string[];
+            /** Format: int32 */
+            variables: number | string;
+            /** Format: int32 */
+            secrets: number | string;
+            hiddenVariables: string[];
+            warnings: string[];
+            unsupported: null | string;
+        };
+        CoolifyConnectionRequest: {
+            url?: null | string;
+            token?: null | string;
+        };
+        CoolifyImportDto: {
+            results: components["schemas"]["CoolifyImportResultDto"][];
+        };
+        CoolifyImportRequest: {
+            /** Format: uuid */
+            serverId?: null | string;
+            applicationIds?: null | string[];
+            /** Format: uuid */
+            gitCredentialId?: null | string;
+            includeDomains?: null | boolean;
+            url?: null | string;
+            token?: null | string;
+        };
+        CoolifyImportResultDto: {
+            sourceId: string;
+            name: string;
+            status: string;
+            /** Format: uuid */
+            applicationId: null | string;
+            message: null | string;
+            warnings: string[];
+        };
+        CoolifyOtherDto: {
+            name: string;
+            type: string;
+            project: string;
+            environment: string;
+        };
+        CoolifyPreviewDto: {
+            applications: components["schemas"]["CoolifyApplicationDto"][];
+            services: components["schemas"]["CoolifyOtherDto"][];
+            databases: components["schemas"]["CoolifyOtherDto"][];
+            truncated: boolean;
+        };
         CreateApiTokenRequest: {
             name?: string;
             scopes?: string[];
@@ -3427,6 +3653,7 @@ export interface components {
             compose?: null | components["schemas"]["ComposeSourceRequest"];
             build?: null | components["schemas"]["BuildConfigRequest"];
             runtime?: null | components["schemas"]["RuntimeRequest"];
+            deploy?: null | components["schemas"]["DeploySettingsRequest"];
             autoDomain?: null | boolean;
         };
         CreateBackupDestinationRequest: {
@@ -3449,6 +3676,8 @@ export interface components {
             sendToMembers?: null | boolean;
             emailRecipients?: null | string[];
             webhookUrl?: null | string;
+            botToken?: null | string;
+            chatId?: null | string;
             events?: null | string[];
             /** Format: uuid */
             projectId?: null | string;
@@ -3498,6 +3727,7 @@ export interface components {
             username?: null | string;
             value?: null | string;
             publicKey?: null | string;
+            host?: null | string;
         };
         CreateJoinTokenRequest: {
             /** Format: int32 */
@@ -3582,6 +3812,12 @@ export interface components {
             runtime?: null | components["schemas"]["RuntimeRequest"];
             autoDomain?: null | boolean;
         };
+        CreateSharedVariableRequest: {
+            key?: null | string;
+            value?: null | string;
+            /** Format: uuid */
+            secretId?: null | string;
+        };
         CreateUserRequest: {
             email: string;
             displayName: string;
@@ -3658,6 +3894,18 @@ export interface components {
         DeployRequest: {
             reason?: null | string;
             imageTag?: null | string;
+        };
+        DeploySettingsRequest: {
+            preDeployCommand?: null | string;
+            postDeployCommand?: null | string;
+            service?: null | string;
+            watchPaths?: null | string[];
+        };
+        DeploySettingsResponse: {
+            preDeployCommand: null | string;
+            postDeployCommand: null | string;
+            service: null | string;
+            watchPaths: string[];
         };
         DeploymentDto: {
             /** Format: uuid */
@@ -4058,7 +4306,7 @@ export interface components {
             diskBytes: null | number | string;
         };
         /** @enum {unknown} */
-        GitCredentialKind: "token" | "deployKey" | "basicAuth";
+        GitCredentialKind: "token" | "deployKey" | "basicAuth" | "gitHubApp";
         GitCredentialResponse: {
             /** Format: uuid */
             id: string;
@@ -4066,11 +4314,41 @@ export interface components {
             kind: components["schemas"]["GitCredentialKind"];
             provider: components["schemas"]["GitProvider"];
             username: null | string;
+            host: null | string;
             publicKey: null | string;
             /** Format: date-time */
             createdAt: unknown;
             /** Format: date-time */
             updatedAt: unknown;
+            gitHubApp?: null | components["schemas"]["GitHubAppInfo"];
+        };
+        GitHubAppInfo: {
+            /** Format: int64 */
+            appId: number | string;
+            slug: string;
+            /** Format: int64 */
+            installationId: null | number | string;
+            account: null | string;
+            installUrl: string;
+            webhookPath: string;
+        };
+        GitHubManifestRequest: {
+            name?: null | string;
+            organization?: null | string;
+        };
+        GitHubManifestResponse: {
+            url: string;
+            manifest: string;
+            state: string;
+        };
+        GitHubRepositoriesResponse: {
+            items: components["schemas"]["GitHubRepositoryResponse"][];
+        };
+        GitHubRepositoryResponse: {
+            fullName: string;
+            cloneUrl: string;
+            defaultBranch: string;
+            private: boolean;
         };
         /** @enum {unknown} */
         GitProvider: "generic" | "gitHub" | "gitLab";
@@ -4168,6 +4446,7 @@ export interface components {
             overwrite?: null | boolean;
             isBuildTime?: null | boolean;
             isRuntime?: null | boolean;
+            secretKeys?: null | string[];
         };
         ImportEnvVarsResponse: {
             created: string[];
@@ -4485,7 +4764,7 @@ export interface components {
             up: boolean;
         };
         /** @enum {unknown} */
-        NotificationChannelKind: "email" | "webhook";
+        NotificationChannelKind: "email" | "webhook" | "discord" | "slack" | "telegram";
         /** @enum {unknown} */
         NotificationDeliveryStatus: "sent" | "failed";
         NotificationEventInfo: {
@@ -4604,6 +4883,10 @@ export interface components {
         };
         PageOfServiceSummary: {
             items: components["schemas"]["ServiceSummary"][];
+            nextCursor: null | string;
+        };
+        PageOfSharedVariableResponse: {
+            items: components["schemas"]["SharedVariableResponse"][];
             nextCursor: null | string;
         };
         PageOfUserResponse: {
@@ -4756,6 +5039,8 @@ export interface components {
             webhookProvider: null | components["schemas"]["GitProvider"];
             webhookPath: null | string;
             hostnamePattern: null | string;
+            /** @default false */
+            shareProduction: boolean;
         };
         /** @enum {unknown} */
         PreviewStatus: "pending" | "deploying" | "running" | "failed" | "closing" | "removed";
@@ -5132,7 +5417,7 @@ export interface components {
             name: null | string;
         };
         /** @enum {unknown} */
-        SecretPurpose: "user" | "registryCredential" | "sshCredential" | "gitCredential" | "serviceGenerated" | "backupCredential" | "notificationCredential" | "dnsCredential" | "basicAuth";
+        SecretPurpose: "user" | "registryCredential" | "sshCredential" | "gitCredential" | "serviceGenerated" | "backupCredential" | "notificationCredential" | "dnsCredential" | "basicAuth" | "webhookSecret";
         SecretResponse: {
             /** Format: uuid */
             id: string;
@@ -5413,9 +5698,31 @@ export interface components {
             password: string;
             displayName: string;
             organizationName: string;
+            setupToken?: null | string;
         };
         SetupStatusResponse: {
             setupRequired: boolean;
+            /** @default false */
+            tokenRequired: boolean;
+        };
+        SharedVariableResponse: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            projectId: string;
+            /** Format: uuid */
+            environmentId: null | string;
+            key: string;
+            value: string;
+            isSecret: boolean;
+            /** Format: uuid */
+            secretId: null | string;
+            secretName: null | string;
+            reference: string;
+            /** Format: date-time */
+            createdAt: unknown;
+            /** Format: date-time */
+            updatedAt: unknown;
         };
         /** @enum {unknown} */
         SmtpEncryption: "none" | "startTls" | "tls";
@@ -5531,6 +5838,7 @@ export interface components {
             compose?: null | components["schemas"]["ComposeSourceRequest"];
             build?: null | components["schemas"]["BuildConfigRequest"];
             runtime?: null | components["schemas"]["RuntimeRequest"];
+            deploy?: null | components["schemas"]["DeploySettingsRequest"];
             customLabels?: null | {
                 [key: string]: string;
             };
@@ -5560,6 +5868,8 @@ export interface components {
             sendToMembers?: null | boolean;
             emailRecipients?: null | string[];
             webhookUrl?: null | string;
+            botToken?: null | string;
+            chatId?: null | string;
             events?: null | string[];
             /** Format: uuid */
             projectId?: null | string;
@@ -5619,6 +5929,9 @@ export interface components {
             description?: null | string;
             isProduction?: null | boolean;
         };
+        UpdateGitCredentialRequest: {
+            host?: null | string;
+        };
         UpdateMeshSettingsRequest: {
             provider?: null | string;
             cidr?: null | string;
@@ -5636,6 +5949,8 @@ export interface components {
             serverId?: null | string;
             /** Format: int32 */
             maxActive?: null | number | string;
+            /** @default false */
+            shareProduction: boolean;
         };
         UpdateProjectRequest: {
             name?: null | string;
@@ -5706,6 +6021,11 @@ export interface components {
             templateVersion?: null | string;
             config?: null | components["schemas"]["JsonObject"];
             runtime?: null | components["schemas"]["RuntimeRequest"];
+        };
+        UpdateSharedVariableRequest: {
+            value?: null | string;
+            /** Format: uuid */
+            secretId?: null | string;
         };
         UpdateSshRequest: {
             allowSshFallback?: null | boolean;
@@ -5913,6 +6233,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MeResponse"];
+                };
+            };
+            /** @description The installation has a setup token and the request's does not match (auth.setup_token_invalid). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
             /** @description Setup already completed (auth.setup_completed). */
@@ -10541,6 +10870,580 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    listProjectVariables: {
+        parameters: {
+            query?: {
+                Limit?: number | string;
+                Cursor?: string;
+                sort?: string;
+            };
+            header?: never;
+            path: {
+                scopeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageOfSharedVariableResponse"];
+                };
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    createProjectVariable: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scopeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateSharedVariableRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedVariableResponse"];
+                };
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Validation failed (validation.failed). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    deleteProjectVariable: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scopeId: string;
+                variableId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    updateProjectVariable: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scopeId: string;
+                variableId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/merge-patch+json": components["schemas"]["UpdateSharedVariableRequest"];
+                "application/json": components["schemas"]["UpdateSharedVariableRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedVariableResponse"];
+                };
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Validation failed (validation.failed). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    listEnvironmentVariables: {
+        parameters: {
+            query?: {
+                Limit?: number | string;
+                Cursor?: string;
+                sort?: string;
+            };
+            header?: never;
+            path: {
+                scopeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageOfSharedVariableResponse"];
+                };
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    createEnvironmentVariable: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scopeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateSharedVariableRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedVariableResponse"];
+                };
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Validation failed (validation.failed). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    deleteEnvironmentVariable: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scopeId: string;
+                variableId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    updateEnvironmentVariable: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scopeId: string;
+                variableId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/merge-patch+json": components["schemas"]["UpdateSharedVariableRequest"];
+                "application/json": components["schemas"]["UpdateSharedVariableRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedVariableResponse"];
+                };
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Validation failed (validation.failed). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    previewCoolifyImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoolifyConnectionRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoolifyPreviewDto"];
+                };
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Validation failed (validation.failed). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    importFromCoolify: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoolifyImportRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoolifyImportDto"];
+                };
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Validation failed (validation.failed). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
                 };
             };
             /** @description Unexpected error (internal.error). */
@@ -15482,6 +16385,287 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    updateGitCredential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/merge-patch+json": components["schemas"]["UpdateGitCredentialRequest"];
+                "application/json": components["schemas"]["UpdateGitCredentialRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GitCredentialResponse"];
+                };
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Validation failed (validation.failed). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    startGitHubApp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GitHubManifestRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GitHubManifestResponse"];
+                };
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Validation failed (validation.failed). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    completeGitHubApp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompleteGitHubAppRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GitCredentialResponse"];
+                };
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Validation failed (validation.failed). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    refreshGitHubAppInstallation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GitCredentialResponse"];
+                };
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    listGitHubAppRepositories: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GitHubRepositoriesResponse"];
+                };
             };
             /** @description Not authenticated (auth.unauthenticated). */
             401: {

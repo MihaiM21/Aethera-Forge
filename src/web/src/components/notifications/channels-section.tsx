@@ -21,6 +21,14 @@ import type { ResourcesApi } from "@/lib/resources/api";
 import { usePolled } from "@/lib/servers/use-polled";
 import { cn } from "@/lib/utils";
 
+const KINDS = ["email", "webhook", "discord", "slack", "telegram"] as const;
+
+/** Chat services that are reached through an incoming webhook URL. The URL is a credential: it is written, never read back. */
+const URL_HINTS: Partial<Record<ChannelKind, { placeholder: string; hint: string }>> = {
+  discord: { placeholder: "https://discord.com/api/webhooks/...", hint: "Server settings > Integrations > Webhooks. Stored as a secret." },
+  slack: { placeholder: "https://hooks.slack.com/services/...", hint: "An incoming webhook of your Slack app. Stored as a secret." },
+};
+
 /** The events of one group as checkboxes, with a checkbox for the whole group (indeterminate when some are chosen). */
 export function EventPicker({ events, selected, onChange }: { events: NotificationEvent[]; selected: string[]; onChange: (next: string[]) => void }) {
   const chosen = new Set(selected);
@@ -81,6 +89,8 @@ function ChannelDialog({
   const [sendToMembers, setSendToMembers] = React.useState(channel?.sendToMembers ?? true);
   const [recipients, setRecipients] = React.useState((channel?.emailRecipients ?? []).join("\n"));
   const [url, setUrl] = React.useState(channel?.webhookUrl ?? "");
+  const [botToken, setBotToken] = React.useState("");
+  const [chatId, setChatId] = React.useState(channel?.chatId ?? "");
   const [selected, setSelected] = React.useState<string[]>(channel?.events ?? defaultEvents(events));
   const [projectId, setProjectId] = React.useState(channel?.projectId ?? "");
   const [environmentId, setEnvironmentId] = React.useState(channel?.environmentId ?? "");
@@ -93,20 +103,31 @@ function ChannelDialog({
     .filter((p) => !projectId || p.id === projectId)
     .flatMap((p) => p.environments.map((e) => ({ id: e.id, label: projectId ? e.name : `${p.name} / ${e.name}` })));
 
+  const chatUrl = URL_HINTS[kind];
+  // Editing a chat channel: an empty URL or token keeps the stored one.
+  const destination =
+    kind === "email"
+      ? { sendToMembers, emailRecipients: parseRecipients(recipients) }
+      : kind === "telegram"
+        ? { chatId: chatId.trim(), ...(botToken.trim() ? { botToken: botToken.trim() } : {}) }
+        : url.trim()
+          ? { webhookUrl: url.trim() }
+          : {};
+  const incomplete =
+    kind === "webhook"
+      ? !url.trim()
+      : kind === "telegram"
+        ? !chatId.trim() || (!channel && !botToken.trim())
+        : chatUrl !== undefined && !channel && !url.trim();
+
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     const filter = { projectId: projectId || null, environmentId: environmentId || null };
     const saved = await act.run(
       () =>
         channel
-          ? api.channels.update(channel.id, {
-              name: name.trim(), enabled, events: selected, ...filter,
-              ...(kind === "email" ? { sendToMembers, emailRecipients: parseRecipients(recipients) } : { webhookUrl: url.trim() }),
-            })
-          : api.channels.create({
-              name: name.trim(), kind, enabled, events: selected, ...filter,
-              ...(kind === "email" ? { sendToMembers, emailRecipients: parseRecipients(recipients) } : { webhookUrl: url.trim() }),
-            }),
+          ? api.channels.update(channel.id, { name: name.trim(), enabled, events: selected, ...filter, ...destination })
+          : api.channels.create({ name: name.trim(), kind, enabled, events: selected, ...filter, ...destination }),
       channel ? "Channel updated" : "Channel created",
     );
     if (saved) {
@@ -128,7 +149,7 @@ function ChannelDialog({
 
           {!channel && (
             <div role="radiogroup" aria-label="Kind" className="inline-flex w-fit border border-border-strong">
-              {(["email", "webhook"] as const).map((k) => (
+              {KINDS.map((k) => (
                 <button
                   key={k}
                   type="button"
@@ -143,7 +164,20 @@ function ChannelDialog({
             </div>
           )}
 
-          {kind === "email" ? (
+          {chatUrl ? (
+            <Field label="Webhook URL" hint={channel ? "Leave empty to keep the stored URL." : chatUrl.hint} error={fieldError(act.fields, "webhookUrl")}>
+              {(c) => <Input {...c} type="password" autoComplete="off" className="font-mono" placeholder={chatUrl.placeholder} value={url} onChange={(e) => setUrl(e.target.value)} />}
+            </Field>
+          ) : kind === "telegram" ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Bot token" hint={channel ? "Leave empty to keep the stored token." : "From @BotFather. Stored as a secret."} error={fieldError(act.fields, "botToken")}>
+                {(c) => <Input {...c} type="password" autoComplete="off" className="font-mono" value={botToken} onChange={(e) => setBotToken(e.target.value)} />}
+              </Field>
+              <Field label="Chat ID" hint="A number, or @channelname. The bot must be in the chat." error={fieldError(act.fields, "chatId")}>
+                {(c) => <Input {...c} className="font-mono" placeholder="-1001234567890" value={chatId} onChange={(e) => setChatId(e.target.value)} />}
+              </Field>
+            </div>
+          ) : kind === "email" ? (
             <div className="grid gap-3">
               <label className="flex items-center gap-2 text-sm">
                 <Checkbox checked={sendToMembers} onCheckedChange={(v) => setSendToMembers(v === true)} aria-label="Send to administrators and owners" />
@@ -192,7 +226,7 @@ function ChannelDialog({
           <FormError message={act.error} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose} disabled={act.pending}>Cancel</Button>
-            <SaveButton pending={act.pending} disabled={!name.trim() || selected.length === 0 || (kind === "webhook" && !url.trim())}>
+            <SaveButton pending={act.pending} disabled={!name.trim() || selected.length === 0 || incomplete}>
               {channel ? "Save" : "Add channel"}
             </SaveButton>
           </DialogFooter>
@@ -224,6 +258,13 @@ function SecretDialog({ channel, onClose }: { channel: Channel; onClose: () => v
       </DialogContent>
     </Dialog>
   );
+}
+
+function describeDestination(c: Channel) {
+  if (c.kind === "webhook") return c.webhookUrl;
+  if (c.kind === "telegram") return `chat ${c.chatId}`;
+  if (c.kind === "discord" || c.kind === "slack") return "incoming webhook";
+  return [c.sendToMembers ? "administrators" : null, ...c.emailRecipients].filter(Boolean).join(", ") || "no recipients";
 }
 
 /** Channels: where notifications go, which events each one receives, a test button and the signing secret of webhooks. */
@@ -277,7 +318,7 @@ export function ChannelsSection({ api, resources, onChanged }: { api: Notificati
                     <Badge tone={c.enabled ? "success" : "neutral"}>{c.enabled ? "enabled" : "disabled"}</Badge>
                   </p>
                   <p className="truncate font-mono text-xs text-muted-foreground">
-                    {c.kind === "webhook" ? c.webhookUrl : [c.sendToMembers ? "administrators" : null, ...c.emailRecipients].filter(Boolean).join(", ") || "no recipients"}
+                    {describeDestination(c)}
                     {` · ${c.events.length} event${c.events.length === 1 ? "" : "s"}`}
                     {c.projectId || c.environmentId ? " · filtered" : ""}
                   </p>

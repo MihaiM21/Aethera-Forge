@@ -360,6 +360,8 @@ type AgentMessage struct {
 	//	*AgentMessage_LogChunk
 	//	*AgentMessage_Event
 	//	*AgentMessage_Pong
+	//	*AgentMessage_TerminalOutput
+	//	*AgentMessage_TerminalExit
 	Payload       isAgentMessage_Payload `protobuf_oneof:"payload"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -492,6 +494,24 @@ func (x *AgentMessage) GetPong() *Pong {
 	return nil
 }
 
+func (x *AgentMessage) GetTerminalOutput() *TerminalOutput {
+	if x != nil {
+		if x, ok := x.Payload.(*AgentMessage_TerminalOutput); ok {
+			return x.TerminalOutput
+		}
+	}
+	return nil
+}
+
+func (x *AgentMessage) GetTerminalExit() *TerminalExit {
+	if x != nil {
+		if x, ok := x.Payload.(*AgentMessage_TerminalExit); ok {
+			return x.TerminalExit
+		}
+	}
+	return nil
+}
+
 type isAgentMessage_Payload interface {
 	isAgentMessage_Payload()
 }
@@ -536,6 +556,14 @@ type AgentMessage_Pong struct {
 	Pong *Pong `protobuf:"bytes,10,opt,name=pong,proto3,oneof"`
 }
 
+type AgentMessage_TerminalOutput struct {
+	TerminalOutput *TerminalOutput `protobuf:"bytes,11,opt,name=terminal_output,json=terminalOutput,proto3,oneof"`
+}
+
+type AgentMessage_TerminalExit struct {
+	TerminalExit *TerminalExit `protobuf:"bytes,12,opt,name=terminal_exit,json=terminalExit,proto3,oneof"`
+}
+
 func (*AgentMessage_Hello) isAgentMessage_Payload() {}
 
 func (*AgentMessage_Heartbeat) isAgentMessage_Payload() {}
@@ -555,6 +583,10 @@ func (*AgentMessage_LogChunk) isAgentMessage_Payload() {}
 func (*AgentMessage_Event) isAgentMessage_Payload() {}
 
 func (*AgentMessage_Pong) isAgentMessage_Payload() {}
+
+func (*AgentMessage_TerminalOutput) isAgentMessage_Payload() {}
+
+func (*AgentMessage_TerminalExit) isAgentMessage_Payload() {}
 
 // Hello is the first message on every (re)connect.
 type Hello struct {
@@ -1263,6 +1295,11 @@ type ControlMessage struct {
 	//	*ControlMessage_CertRotation
 	//	*ControlMessage_LogFlowControl
 	//	*ControlMessage_Disconnect
+	//	*ControlMessage_TerminalOpen
+	//	*ControlMessage_TerminalInput
+	//	*ControlMessage_TerminalResize
+	//	*ControlMessage_TerminalAck
+	//	*ControlMessage_TerminalClose
 	Payload       isControlMessage_Payload `protobuf_oneof:"payload"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1368,6 +1405,51 @@ func (x *ControlMessage) GetDisconnect() *Disconnect {
 	return nil
 }
 
+func (x *ControlMessage) GetTerminalOpen() *TerminalOpen {
+	if x != nil {
+		if x, ok := x.Payload.(*ControlMessage_TerminalOpen); ok {
+			return x.TerminalOpen
+		}
+	}
+	return nil
+}
+
+func (x *ControlMessage) GetTerminalInput() *TerminalInput {
+	if x != nil {
+		if x, ok := x.Payload.(*ControlMessage_TerminalInput); ok {
+			return x.TerminalInput
+		}
+	}
+	return nil
+}
+
+func (x *ControlMessage) GetTerminalResize() *TerminalResize {
+	if x != nil {
+		if x, ok := x.Payload.(*ControlMessage_TerminalResize); ok {
+			return x.TerminalResize
+		}
+	}
+	return nil
+}
+
+func (x *ControlMessage) GetTerminalAck() *TerminalAck {
+	if x != nil {
+		if x, ok := x.Payload.(*ControlMessage_TerminalAck); ok {
+			return x.TerminalAck
+		}
+	}
+	return nil
+}
+
+func (x *ControlMessage) GetTerminalClose() *TerminalClose {
+	if x != nil {
+		if x, ok := x.Payload.(*ControlMessage_TerminalClose); ok {
+			return x.TerminalClose
+		}
+	}
+	return nil
+}
+
 type isControlMessage_Payload interface {
 	isControlMessage_Payload()
 }
@@ -1400,6 +1482,26 @@ type ControlMessage_Disconnect struct {
 	Disconnect *Disconnect `protobuf:"bytes,7,opt,name=disconnect,proto3,oneof"`
 }
 
+type ControlMessage_TerminalOpen struct {
+	TerminalOpen *TerminalOpen `protobuf:"bytes,8,opt,name=terminal_open,json=terminalOpen,proto3,oneof"`
+}
+
+type ControlMessage_TerminalInput struct {
+	TerminalInput *TerminalInput `protobuf:"bytes,9,opt,name=terminal_input,json=terminalInput,proto3,oneof"`
+}
+
+type ControlMessage_TerminalResize struct {
+	TerminalResize *TerminalResize `protobuf:"bytes,10,opt,name=terminal_resize,json=terminalResize,proto3,oneof"`
+}
+
+type ControlMessage_TerminalAck struct {
+	TerminalAck *TerminalAck `protobuf:"bytes,11,opt,name=terminal_ack,json=terminalAck,proto3,oneof"`
+}
+
+type ControlMessage_TerminalClose struct {
+	TerminalClose *TerminalClose `protobuf:"bytes,12,opt,name=terminal_close,json=terminalClose,proto3,oneof"`
+}
+
 func (*ControlMessage_Welcome) isControlMessage_Payload() {}
 
 func (*ControlMessage_Command) isControlMessage_Payload() {}
@@ -1413,6 +1515,16 @@ func (*ControlMessage_CertRotation) isControlMessage_Payload() {}
 func (*ControlMessage_LogFlowControl) isControlMessage_Payload() {}
 
 func (*ControlMessage_Disconnect) isControlMessage_Payload() {}
+
+func (*ControlMessage_TerminalOpen) isControlMessage_Payload() {}
+
+func (*ControlMessage_TerminalInput) isControlMessage_Payload() {}
+
+func (*ControlMessage_TerminalResize) isControlMessage_Payload() {}
+
+func (*ControlMessage_TerminalAck) isControlMessage_Payload() {}
+
+func (*ControlMessage_TerminalClose) isControlMessage_Payload() {}
 
 // Welcome answers a valid Hello and carries server-driven agent config.
 type Welcome struct {
@@ -1865,14 +1977,14 @@ var File_aethera_agent_v1_agent_proto protoreflect.FileDescriptor
 
 const file_aethera_agent_v1_agent_proto_rawDesc = "" +
 	"\n" +
-	"\x1caethera/agent/v1/agent.proto\x12\x10aethera.agent.v1\x1a\x1faethera/agent/v1/commands.proto\x1a\x1daethera/agent/v1/common.proto\x1a aethera/agent/v1/discovery.proto\x1a\x1eaethera/agent/v1/metrics.proto\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"2\n" +
+	"\x1caethera/agent/v1/agent.proto\x12\x10aethera.agent.v1\x1a\x1faethera/agent/v1/commands.proto\x1a\x1daethera/agent/v1/common.proto\x1a aethera/agent/v1/discovery.proto\x1a\x1eaethera/agent/v1/metrics.proto\x1a\x1faethera/agent/v1/terminal.proto\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"2\n" +
 	"\x17RenewCertificateRequest\x12\x17\n" +
 	"\acsr_pem\x18\x01 \x01(\tR\x06csrPem\"\xc2\x01\n" +
 	"\x18RenewCertificateResponse\x124\n" +
 	"\x16client_certificate_pem\x18\x01 \x01(\tR\x14clientCertificatePem\x12 \n" +
 	"\fca_chain_pem\x18\x02 \x01(\tR\n" +
 	"caChainPem\x12N\n" +
-	"\x15certificate_not_after\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x13certificateNotAfter\"\x82\x05\n" +
+	"\x15certificate_not_after\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x13certificateNotAfter\"\x96\x06\n" +
 	"\fAgentMessage\x12/\n" +
 	"\x05hello\x18\x01 \x01(\v2\x17.aethera.agent.v1.HelloH\x00R\x05hello\x12;\n" +
 	"\theartbeat\x18\x02 \x01(\v2\x1b.aethera.agent.v1.HeartbeatH\x00R\theartbeat\x12;\n" +
@@ -1885,7 +1997,9 @@ const file_aethera_agent_v1_agent_proto_rawDesc = "" +
 	"\tlog_chunk\x18\b \x01(\v2\x1a.aethera.agent.v1.LogChunkH\x00R\blogChunk\x125\n" +
 	"\x05event\x18\t \x01(\v2\x1d.aethera.agent.v1.EventNoticeH\x00R\x05event\x12,\n" +
 	"\x04pong\x18\n" +
-	" \x01(\v2\x16.aethera.agent.v1.PongH\x00R\x04pongB\t\n" +
+	" \x01(\v2\x16.aethera.agent.v1.PongH\x00R\x04pong\x12K\n" +
+	"\x0fterminal_output\x18\v \x01(\v2 .aethera.agent.v1.TerminalOutputH\x00R\x0eterminalOutput\x12E\n" +
+	"\rterminal_exit\x18\f \x01(\v2\x1e.aethera.agent.v1.TerminalExitH\x00R\fterminalExitB\t\n" +
 	"\apayload\"\x94\x03\n" +
 	"\x05Hello\x12\x1b\n" +
 	"\tserver_id\x18\x01 \x01(\tR\bserverId\x12#\n" +
@@ -1959,7 +2073,7 @@ const file_aethera_agent_v1_agent_proto_rawDesc = "" +
 	"\amessage\x18\v \x01(\tR\amessage\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xda\x03\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xc6\x06\n" +
 	"\x0eControlMessage\x125\n" +
 	"\awelcome\x18\x01 \x01(\v2\x19.aethera.agent.v1.WelcomeH\x00R\awelcome\x125\n" +
 	"\acommand\x18\x02 \x01(\v2\x19.aethera.agent.v1.CommandH\x00R\acommand\x12H\n" +
@@ -1969,7 +2083,13 @@ const file_aethera_agent_v1_agent_proto_rawDesc = "" +
 	"\x10log_flow_control\x18\x06 \x01(\v2 .aethera.agent.v1.LogFlowControlH\x00R\x0elogFlowControl\x12>\n" +
 	"\n" +
 	"disconnect\x18\a \x01(\v2\x1c.aethera.agent.v1.DisconnectH\x00R\n" +
-	"disconnectB\t\n" +
+	"disconnect\x12E\n" +
+	"\rterminal_open\x18\b \x01(\v2\x1e.aethera.agent.v1.TerminalOpenH\x00R\fterminalOpen\x12H\n" +
+	"\x0eterminal_input\x18\t \x01(\v2\x1f.aethera.agent.v1.TerminalInputH\x00R\rterminalInput\x12K\n" +
+	"\x0fterminal_resize\x18\n" +
+	" \x01(\v2 .aethera.agent.v1.TerminalResizeH\x00R\x0eterminalResize\x12B\n" +
+	"\fterminal_ack\x18\v \x01(\v2\x1d.aethera.agent.v1.TerminalAckH\x00R\vterminalAck\x12H\n" +
+	"\x0eterminal_close\x18\f \x01(\v2\x1f.aethera.agent.v1.TerminalCloseH\x00R\rterminalCloseB\t\n" +
 	"\apayload\"\x87\x05\n" +
 	"\aWelcome\x12\x1b\n" +
 	"\tserver_id\x18\x01 \x01(\tR\bserverId\x12\x1d\n" +
@@ -2084,13 +2204,20 @@ var file_aethera_agent_v1_agent_proto_goTypes = []any{
 	(*MetricsReport)(nil),            // 22: aethera.agent.v1.MetricsReport
 	(*DiscoveryReport)(nil),          // 23: aethera.agent.v1.DiscoveryReport
 	(*CommandResult)(nil),            // 24: aethera.agent.v1.CommandResult
-	(*durationpb.Duration)(nil),      // 25: google.protobuf.Duration
-	(DockerStatus)(0),                // 26: aethera.agent.v1.DockerStatus
-	(ErrorCode)(0),                   // 27: aethera.agent.v1.ErrorCode
-	(LogSource)(0),                   // 28: aethera.agent.v1.LogSource
-	(LogStream)(0),                   // 29: aethera.agent.v1.LogStream
-	(ContainerHealth)(0),             // 30: aethera.agent.v1.ContainerHealth
-	(*Command)(nil),                  // 31: aethera.agent.v1.Command
+	(*TerminalOutput)(nil),           // 25: aethera.agent.v1.TerminalOutput
+	(*TerminalExit)(nil),             // 26: aethera.agent.v1.TerminalExit
+	(*durationpb.Duration)(nil),      // 27: google.protobuf.Duration
+	(DockerStatus)(0),                // 28: aethera.agent.v1.DockerStatus
+	(ErrorCode)(0),                   // 29: aethera.agent.v1.ErrorCode
+	(LogSource)(0),                   // 30: aethera.agent.v1.LogSource
+	(LogStream)(0),                   // 31: aethera.agent.v1.LogStream
+	(ContainerHealth)(0),             // 32: aethera.agent.v1.ContainerHealth
+	(*Command)(nil),                  // 33: aethera.agent.v1.Command
+	(*TerminalOpen)(nil),             // 34: aethera.agent.v1.TerminalOpen
+	(*TerminalInput)(nil),            // 35: aethera.agent.v1.TerminalInput
+	(*TerminalResize)(nil),           // 36: aethera.agent.v1.TerminalResize
+	(*TerminalAck)(nil),              // 37: aethera.agent.v1.TerminalAck
+	(*TerminalClose)(nil),            // 38: aethera.agent.v1.TerminalClose
 }
 var file_aethera_agent_v1_agent_proto_depIdxs = []int32{
 	21, // 0: aethera.agent.v1.RenewCertificateResponse.certificate_not_after:type_name -> google.protobuf.Timestamp
@@ -2104,49 +2231,56 @@ var file_aethera_agent_v1_agent_proto_depIdxs = []int32{
 	11, // 8: aethera.agent.v1.AgentMessage.log_chunk:type_name -> aethera.agent.v1.LogChunk
 	12, // 9: aethera.agent.v1.AgentMessage.event:type_name -> aethera.agent.v1.EventNotice
 	8,  // 10: aethera.agent.v1.AgentMessage.pong:type_name -> aethera.agent.v1.Pong
-	21, // 11: aethera.agent.v1.Heartbeat.sent_at:type_name -> google.protobuf.Timestamp
-	25, // 12: aethera.agent.v1.Heartbeat.agent_uptime:type_name -> google.protobuf.Duration
-	26, // 13: aethera.agent.v1.Heartbeat.docker_status:type_name -> aethera.agent.v1.DockerStatus
-	21, // 14: aethera.agent.v1.Pong.ping_sent_at:type_name -> google.protobuf.Timestamp
-	21, // 15: aethera.agent.v1.Pong.received_at:type_name -> google.protobuf.Timestamp
-	0,  // 16: aethera.agent.v1.CommandAck.status:type_name -> aethera.agent.v1.AckStatus
-	27, // 17: aethera.agent.v1.CommandAck.error_code:type_name -> aethera.agent.v1.ErrorCode
-	21, // 18: aethera.agent.v1.CommandAck.received_at:type_name -> google.protobuf.Timestamp
-	21, // 19: aethera.agent.v1.CommandProgress.at:type_name -> google.protobuf.Timestamp
-	28, // 20: aethera.agent.v1.LogChunk.source:type_name -> aethera.agent.v1.LogSource
-	21, // 21: aethera.agent.v1.LogChunk.timestamp:type_name -> google.protobuf.Timestamp
-	29, // 22: aethera.agent.v1.LogChunk.stream:type_name -> aethera.agent.v1.LogStream
-	1,  // 23: aethera.agent.v1.EventNotice.type:type_name -> aethera.agent.v1.EventType
-	21, // 24: aethera.agent.v1.EventNotice.occurred_at:type_name -> google.protobuf.Timestamp
-	20, // 25: aethera.agent.v1.EventNotice.labels:type_name -> aethera.agent.v1.EventNotice.LabelsEntry
-	30, // 26: aethera.agent.v1.EventNotice.health:type_name -> aethera.agent.v1.ContainerHealth
-	30, // 27: aethera.agent.v1.EventNotice.previous_health:type_name -> aethera.agent.v1.ContainerHealth
-	14, // 28: aethera.agent.v1.ControlMessage.welcome:type_name -> aethera.agent.v1.Welcome
-	31, // 29: aethera.agent.v1.ControlMessage.command:type_name -> aethera.agent.v1.Command
-	15, // 30: aethera.agent.v1.ControlMessage.cancel_command:type_name -> aethera.agent.v1.CancelCommand
-	16, // 31: aethera.agent.v1.ControlMessage.ping:type_name -> aethera.agent.v1.Ping
-	17, // 32: aethera.agent.v1.ControlMessage.cert_rotation:type_name -> aethera.agent.v1.CertRotationHint
-	18, // 33: aethera.agent.v1.ControlMessage.log_flow_control:type_name -> aethera.agent.v1.LogFlowControl
-	19, // 34: aethera.agent.v1.ControlMessage.disconnect:type_name -> aethera.agent.v1.Disconnect
-	25, // 35: aethera.agent.v1.Welcome.heartbeat_interval:type_name -> google.protobuf.Duration
-	25, // 36: aethera.agent.v1.Welcome.metrics_interval:type_name -> google.protobuf.Duration
-	25, // 37: aethera.agent.v1.Welcome.discovery_interval:type_name -> google.protobuf.Duration
-	21, // 38: aethera.agent.v1.Welcome.server_time:type_name -> google.protobuf.Timestamp
-	25, // 39: aethera.agent.v1.CancelCommand.grace:type_name -> google.protobuf.Duration
-	21, // 40: aethera.agent.v1.Ping.sent_at:type_name -> google.protobuf.Timestamp
-	21, // 41: aethera.agent.v1.CertRotationHint.current_not_after:type_name -> google.protobuf.Timestamp
-	21, // 42: aethera.agent.v1.CertRotationHint.renew_by:type_name -> google.protobuf.Timestamp
-	2,  // 43: aethera.agent.v1.Disconnect.reason:type_name -> aethera.agent.v1.DisconnectReason
-	25, // 44: aethera.agent.v1.Disconnect.reconnect_after:type_name -> google.protobuf.Duration
-	5,  // 45: aethera.agent.v1.AgentService.Connect:input_type -> aethera.agent.v1.AgentMessage
-	3,  // 46: aethera.agent.v1.AgentService.RenewCertificate:input_type -> aethera.agent.v1.RenewCertificateRequest
-	13, // 47: aethera.agent.v1.AgentService.Connect:output_type -> aethera.agent.v1.ControlMessage
-	4,  // 48: aethera.agent.v1.AgentService.RenewCertificate:output_type -> aethera.agent.v1.RenewCertificateResponse
-	47, // [47:49] is the sub-list for method output_type
-	45, // [45:47] is the sub-list for method input_type
-	45, // [45:45] is the sub-list for extension type_name
-	45, // [45:45] is the sub-list for extension extendee
-	0,  // [0:45] is the sub-list for field type_name
+	25, // 11: aethera.agent.v1.AgentMessage.terminal_output:type_name -> aethera.agent.v1.TerminalOutput
+	26, // 12: aethera.agent.v1.AgentMessage.terminal_exit:type_name -> aethera.agent.v1.TerminalExit
+	21, // 13: aethera.agent.v1.Heartbeat.sent_at:type_name -> google.protobuf.Timestamp
+	27, // 14: aethera.agent.v1.Heartbeat.agent_uptime:type_name -> google.protobuf.Duration
+	28, // 15: aethera.agent.v1.Heartbeat.docker_status:type_name -> aethera.agent.v1.DockerStatus
+	21, // 16: aethera.agent.v1.Pong.ping_sent_at:type_name -> google.protobuf.Timestamp
+	21, // 17: aethera.agent.v1.Pong.received_at:type_name -> google.protobuf.Timestamp
+	0,  // 18: aethera.agent.v1.CommandAck.status:type_name -> aethera.agent.v1.AckStatus
+	29, // 19: aethera.agent.v1.CommandAck.error_code:type_name -> aethera.agent.v1.ErrorCode
+	21, // 20: aethera.agent.v1.CommandAck.received_at:type_name -> google.protobuf.Timestamp
+	21, // 21: aethera.agent.v1.CommandProgress.at:type_name -> google.protobuf.Timestamp
+	30, // 22: aethera.agent.v1.LogChunk.source:type_name -> aethera.agent.v1.LogSource
+	21, // 23: aethera.agent.v1.LogChunk.timestamp:type_name -> google.protobuf.Timestamp
+	31, // 24: aethera.agent.v1.LogChunk.stream:type_name -> aethera.agent.v1.LogStream
+	1,  // 25: aethera.agent.v1.EventNotice.type:type_name -> aethera.agent.v1.EventType
+	21, // 26: aethera.agent.v1.EventNotice.occurred_at:type_name -> google.protobuf.Timestamp
+	20, // 27: aethera.agent.v1.EventNotice.labels:type_name -> aethera.agent.v1.EventNotice.LabelsEntry
+	32, // 28: aethera.agent.v1.EventNotice.health:type_name -> aethera.agent.v1.ContainerHealth
+	32, // 29: aethera.agent.v1.EventNotice.previous_health:type_name -> aethera.agent.v1.ContainerHealth
+	14, // 30: aethera.agent.v1.ControlMessage.welcome:type_name -> aethera.agent.v1.Welcome
+	33, // 31: aethera.agent.v1.ControlMessage.command:type_name -> aethera.agent.v1.Command
+	15, // 32: aethera.agent.v1.ControlMessage.cancel_command:type_name -> aethera.agent.v1.CancelCommand
+	16, // 33: aethera.agent.v1.ControlMessage.ping:type_name -> aethera.agent.v1.Ping
+	17, // 34: aethera.agent.v1.ControlMessage.cert_rotation:type_name -> aethera.agent.v1.CertRotationHint
+	18, // 35: aethera.agent.v1.ControlMessage.log_flow_control:type_name -> aethera.agent.v1.LogFlowControl
+	19, // 36: aethera.agent.v1.ControlMessage.disconnect:type_name -> aethera.agent.v1.Disconnect
+	34, // 37: aethera.agent.v1.ControlMessage.terminal_open:type_name -> aethera.agent.v1.TerminalOpen
+	35, // 38: aethera.agent.v1.ControlMessage.terminal_input:type_name -> aethera.agent.v1.TerminalInput
+	36, // 39: aethera.agent.v1.ControlMessage.terminal_resize:type_name -> aethera.agent.v1.TerminalResize
+	37, // 40: aethera.agent.v1.ControlMessage.terminal_ack:type_name -> aethera.agent.v1.TerminalAck
+	38, // 41: aethera.agent.v1.ControlMessage.terminal_close:type_name -> aethera.agent.v1.TerminalClose
+	27, // 42: aethera.agent.v1.Welcome.heartbeat_interval:type_name -> google.protobuf.Duration
+	27, // 43: aethera.agent.v1.Welcome.metrics_interval:type_name -> google.protobuf.Duration
+	27, // 44: aethera.agent.v1.Welcome.discovery_interval:type_name -> google.protobuf.Duration
+	21, // 45: aethera.agent.v1.Welcome.server_time:type_name -> google.protobuf.Timestamp
+	27, // 46: aethera.agent.v1.CancelCommand.grace:type_name -> google.protobuf.Duration
+	21, // 47: aethera.agent.v1.Ping.sent_at:type_name -> google.protobuf.Timestamp
+	21, // 48: aethera.agent.v1.CertRotationHint.current_not_after:type_name -> google.protobuf.Timestamp
+	21, // 49: aethera.agent.v1.CertRotationHint.renew_by:type_name -> google.protobuf.Timestamp
+	2,  // 50: aethera.agent.v1.Disconnect.reason:type_name -> aethera.agent.v1.DisconnectReason
+	27, // 51: aethera.agent.v1.Disconnect.reconnect_after:type_name -> google.protobuf.Duration
+	5,  // 52: aethera.agent.v1.AgentService.Connect:input_type -> aethera.agent.v1.AgentMessage
+	3,  // 53: aethera.agent.v1.AgentService.RenewCertificate:input_type -> aethera.agent.v1.RenewCertificateRequest
+	13, // 54: aethera.agent.v1.AgentService.Connect:output_type -> aethera.agent.v1.ControlMessage
+	4,  // 55: aethera.agent.v1.AgentService.RenewCertificate:output_type -> aethera.agent.v1.RenewCertificateResponse
+	54, // [54:56] is the sub-list for method output_type
+	52, // [52:54] is the sub-list for method input_type
+	52, // [52:52] is the sub-list for extension type_name
+	52, // [52:52] is the sub-list for extension extendee
+	0,  // [0:52] is the sub-list for field type_name
 }
 
 func init() { file_aethera_agent_v1_agent_proto_init() }
@@ -2158,6 +2292,7 @@ func file_aethera_agent_v1_agent_proto_init() {
 	file_aethera_agent_v1_common_proto_init()
 	file_aethera_agent_v1_discovery_proto_init()
 	file_aethera_agent_v1_metrics_proto_init()
+	file_aethera_agent_v1_terminal_proto_init()
 	file_aethera_agent_v1_agent_proto_msgTypes[2].OneofWrappers = []any{
 		(*AgentMessage_Hello)(nil),
 		(*AgentMessage_Heartbeat)(nil),
@@ -2169,6 +2304,8 @@ func file_aethera_agent_v1_agent_proto_init() {
 		(*AgentMessage_LogChunk)(nil),
 		(*AgentMessage_Event)(nil),
 		(*AgentMessage_Pong)(nil),
+		(*AgentMessage_TerminalOutput)(nil),
+		(*AgentMessage_TerminalExit)(nil),
 	}
 	file_aethera_agent_v1_agent_proto_msgTypes[10].OneofWrappers = []any{
 		(*ControlMessage_Welcome)(nil),
@@ -2178,6 +2315,11 @@ func file_aethera_agent_v1_agent_proto_init() {
 		(*ControlMessage_CertRotation)(nil),
 		(*ControlMessage_LogFlowControl)(nil),
 		(*ControlMessage_Disconnect)(nil),
+		(*ControlMessage_TerminalOpen)(nil),
+		(*ControlMessage_TerminalInput)(nil),
+		(*ControlMessage_TerminalResize)(nil),
+		(*ControlMessage_TerminalAck)(nil),
+		(*ControlMessage_TerminalClose)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

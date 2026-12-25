@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Aethera.Domain;
 using Aethera.Domain.Transport;
+using Aethera.Infrastructure.Deployments;
 using Aethera.Infrastructure.Jobs;
 using Aethera.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -288,23 +289,21 @@ public sealed class ScheduledTaskRunJobHandler : IJobHandler
         IServiceProvider sp, AetheraDbContext db, Workload workload, JobContext context, CancellationToken ct)
     {
         var protector = sp.GetRequiredService<ISecretProtector>();
-        var list = new List<EnvVarSpec>();
-        foreach (var variable in workload.EnvironmentVariables.Where(e => e.IsRuntime && !e.IsPreview).OrderBy(e => e.Key, StringComparer.Ordinal))
+        var shared = workload is Application ? await SharedVariableSet.LoadAsync(db, workload.EnvironmentId, ct) : null;
+        var entries = DeploymentSnapshotFactory.EnvEntries(workload.EnvironmentVariables.Where(e => e.IsRuntime && !e.IsPreview), shared);
+        var secrets = new Dictionary<(Guid, int), string>();
+        foreach (var (secretId, version) in entries.SelectMany(e => e.SecretKeys()).Distinct())
         {
-            if (variable.SecretId is not { } secretId)
-            {
-                list.Add(EnvVarSpec.OfPlain(variable.Key, variable.Value ?? ""));
-                continue;
-            }
-
-            var version = variable.Secret?.CurrentVersion ?? 0;
             var row = await db.SecretVersions.AsNoTracking().FirstOrDefaultAsync(v => v.SecretId == secretId && v.Version == version, ct);
             if (row is null) continue; // a deleted secret: the container started without it too
             var protectedValue = new ProtectedValue(row.Ciphertext, row.Nonce, row.MasterKeyVersion) { WrappedDataKey = row.WrappedDataKey, WrappedDataKeyNonce = row.WrappedDataKeyNonce };
             var plaintext = Encoding.UTF8.GetString(protector.Unprotect(protectedValue, $"secret:{secretId}:v{row.Version}"));
             context.Secrets.Register(plaintext);
-            list.Add(EnvVarSpec.OfSecret(variable.Key, plaintext));
+            secrets[(secretId, version)] = plaintext;
         }
+
+        var list = entries.Where(e => e.SecretKeys().All(secrets.ContainsKey))
+            .Select(e => e.ToSpec((id, version) => secrets[(id, version)])).ToList();
 
         return list;
     }

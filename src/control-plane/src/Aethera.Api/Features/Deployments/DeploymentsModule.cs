@@ -6,7 +6,7 @@ public static class DeploymentsModule
 {
     /// <summary>Registers the deployment engine services (strategies, proxy provider, deploy and lifecycle job handlers).</summary>
     public static IServiceCollection AddDeployments(this IServiceCollection services, IConfiguration configuration) =>
-        services.AddAetheraDeployments(configuration);
+        services.AddSingleton<WebhookRateLimiter>().AddAetheraDeployments(configuration);
 
     /// <summary>Maps deployments, lifecycle actions, rollback, build detection, proxy and webhook management into <c>/api/v1</c>.</summary>
     public static IEndpointRouteBuilder MapDeployments(this IEndpointRouteBuilder api)
@@ -16,6 +16,7 @@ public static class DeploymentsModule
         WebhookEndpoints.MapManagement(api);
         BuildEndpoints.Map(api);
         GitCredentialEndpoints.Map(api);
+        GitHubAppEndpoints.Map(api);
         return api;
     }
 
@@ -23,6 +24,7 @@ public static class DeploymentsModule
     public static IEndpointRouteBuilder MapGitWebhooks(this IEndpointRouteBuilder app)
     {
         WebhookEndpoints.MapReceiver(app);
+        GitHubAppEndpoints.MapReceiver(app);
         return app;
     }
 }

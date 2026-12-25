@@ -18,6 +18,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,6 +26,7 @@ import (
 
 	agentv1 "github.com/mihaim21/aethera-forge/agent/gen/aethera/agent/v1"
 	"github.com/mihaim21/aethera-forge/agent/internal/build"
+	"github.com/mihaim21/aethera-forge/agent/internal/policy"
 )
 
 var projectNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
@@ -95,7 +97,8 @@ type project struct {
 	env      []string
 	cleanup  func()
 
-	commit   string
+	commit         string
+	fromRepository bool
 	userFile []byte // the compose file the user wrote (inline, or read from the repository)
 	override string
 	// findings are the policy findings of the user's file text; parsed is false when it is not YAML.
@@ -200,7 +203,7 @@ func (s *Service) prepare(ctx context.Context, p *agentv1.ComposeProject, mode p
 		if err != nil {
 			return nil, err
 		}
-		pr.root, pr.commit = co.Dir, co.Commit
+		pr.root, pr.commit, pr.fromRepository = co.Dir, co.Commit, true
 		main, content, err := findComposeFile(co.Dir, p.GetComposePath())
 		if err != nil {
 			return nil, err
@@ -312,7 +315,7 @@ func (s *Service) config(ctx context.Context, pr *project, errw io.Writer) (*res
 		return nil, nil, err
 	}
 	findings := append([]string{}, pr.findings...)
-	findings = append(findings, CheckResolved(cfg, ResolvedPolicy{Root: pr.root, Binds: s.Binds, ExternalNetworks: overrideNetworks(pr.override)})...)
+	findings = append(findings, CheckResolved(cfg, ResolvedPolicy{Root: pr.root, Binds: s.Binds, ExternalNetworks: overrideNetworks(pr.override), OverrideLabels: overrideLabels(pr.override), FromRepository: pr.fromRepository})...)
 	return cfg, dedupe(findings), nil
 }
 
@@ -416,6 +419,9 @@ func (s *Service) Up(ctx context.Context, p *agentv1.ComposeProject, o UpOptions
 	if err != nil {
 		return nil, err
 	}
+	if err := s.vetOwnership(ctx, pr, cfg, p.GetProjectName(), errw); err != nil {
+		return nil, err
+	}
 	if err := s.persistBinds(pr, cfg, out); err != nil {
 		return nil, err
 	}
@@ -464,23 +470,27 @@ func (s *Service) Up(ctx context.Context, p *agentv1.ComposeProject, o UpOptions
 		}
 	}
 
+	pull := ""
+	switch o.PullPolicy {
+	case agentv1.ComposePullPolicy_COMPOSE_PULL_POLICY_ALWAYS:
+		pull = "always"
+	case agentv1.ComposePullPolicy_COMPOSE_PULL_POLICY_NEVER:
+		pull = "never"
+	case agentv1.ComposePullPolicy_COMPOSE_PULL_POLICY_MISSING:
+		pull = "missing"
+	}
+	if err := s.createAndVet(ctx, pr, p.GetProjectName(), pull, o, partial, targetServices, out, errw); err != nil {
+		return nil, err
+	}
+
 	args := pr.argv("up", "-d")
 	// Keep --no-deps only when no updated service depends on another updated service,
 	// so Compose still orders startup and health checks for dependent updated services.
 	if partial && !hasInternalDependsOn(cfg, targetServices) {
 		args = append(args, "--no-deps")
 	}
-	switch o.PullPolicy {
-	case agentv1.ComposePullPolicy_COMPOSE_PULL_POLICY_ALWAYS:
-		args = append(args, "--pull", "always")
-	case agentv1.ComposePullPolicy_COMPOSE_PULL_POLICY_NEVER:
-		args = append(args, "--pull", "never")
-	case agentv1.ComposePullPolicy_COMPOSE_PULL_POLICY_MISSING:
-		args = append(args, "--pull", "missing")
-	}
-	if o.ForceRecreate {
-		args = append(args, "--force-recreate")
-	}
+	// The containers exist and were vetted: start exactly those, without pulling something newer.
+	args = append(args, "--pull", "never")
 	if o.RemoveOrphans && !partial {
 		args = append(args, "--remove-orphans")
 	}
@@ -519,6 +529,104 @@ func (s *Service) Up(ctx context.Context, p *agentv1.ComposeProject, o UpOptions
 	}
 	res.CommitSha = pr.commit
 	return res, nil
+}
+
+// vetOwnership refuses a volume or network name that already exists and belongs to something else: an explicit `name:`
+// would otherwise hand this project another application's data or network.
+func (s *Service) vetOwnership(ctx context.Context, pr *project, cfg *resolvedConfig, name string, errw io.Writer) error {
+	var findings []string
+	for _, kind := range []struct {
+		object string
+		defs   map[string]map[string]any
+	}{{"volume", cfg.Volumes}, {"network", cfg.Networks}} {
+		wanted := map[string]string{} // docker name -> compose key
+		for key, def := range kind.defs {
+			dockerName, _ := def["name"].(string)
+			// Names below the project's own prefix are its own; external networks are vetted against the override.
+			if dockerName != "" && !truthy(def["external"]) && !strings.HasPrefix(dockerName, name+"_") {
+				wanted[dockerName] = key
+			}
+		}
+		if len(wanted) == 0 {
+			continue
+		}
+		var buf bytes.Buffer
+		args := []string{kind.object, "ls", "--format", `{{.Name}}|{{.Label "com.docker.compose.project"}}`}
+		if err := s.Runner.Run(ctx, build.Cmd{Name: "docker", Args: args, Dir: pr.dir, Env: pr.env, Stdout: &buf, Stderr: errw}); err != nil {
+			return fmt.Errorf("compose: listing %ss: %w", kind.object, err)
+		}
+		for _, line := range strings.Split(buf.String(), "\n") {
+			existing, owner, _ := strings.Cut(strings.TrimSpace(line), "|")
+			if key, ok := wanted[existing]; ok && owner != name {
+				findings = append(findings, fmt.Sprintf("%s %q: %s already exists and does not belong to this project", kind.object, key, existing))
+			}
+		}
+	}
+	if len(findings) == 0 {
+		return nil
+	}
+	sort.Strings(findings)
+	return bad("%s", strings.Join(findings, "; "))
+}
+
+// createAndVet creates the project's containers without starting them and refuses those carrying reverse proxy labels that
+// the Aethera override did not set: an image's LABELs cannot be overridden away, only kept from running.
+func (s *Service) createAndVet(ctx context.Context, pr *project, name, pull string, o UpOptions, partial bool, services []string, out, errw io.Writer) error {
+	args := pr.argv("create")
+	if pull != "" {
+		args = append(args, "--pull", pull)
+	}
+	if o.ForceRecreate {
+		args = append(args, "--force-recreate")
+	}
+	if o.RemoveOrphans && !partial {
+		args = append(args, "--remove-orphans")
+	}
+	args = append(args, services...)
+	if err := s.run(ctx, pr, args, out, errw); err != nil {
+		return fmt.Errorf("compose create: %w", err)
+	}
+
+	query := func(args ...string) (string, error) {
+		var buf bytes.Buffer
+		err := s.Runner.Run(ctx, build.Cmd{Name: "docker", Args: args, Dir: pr.dir, Env: pr.env, Stdout: &buf, Stderr: errw})
+		return buf.String(), err
+	}
+	ids, err := query("container", "ls", "--all", "--quiet", "--filter", "label=com.docker.compose.project="+name)
+	if err != nil {
+		return fmt.Errorf("compose: listing the created containers: %w", err)
+	}
+	containers := strings.Fields(ids)
+	if len(containers) == 0 {
+		return nil
+	}
+	labels, err := query(append([]string{"container", "inspect", "--format", "{{json .Config.Labels}}"}, containers...)...)
+	if err != nil {
+		return fmt.Errorf("compose: inspecting the created containers: %w", err)
+	}
+	own := overrideLabels(pr.override)
+	var findings, offending []string
+	for i, line := range strings.Split(strings.TrimSpace(labels), "\n") {
+		var found map[string]string
+		if strings.TrimSpace(line) == "" || i >= len(containers) {
+			continue
+		}
+		if err := json.Unmarshal([]byte(line), &found); err != nil {
+			return fmt.Errorf("compose: unreadable labels of a created container: %w", err)
+		}
+		service := found["com.docker.compose.service"]
+		if keys := policy.ForeignRoutingLabels(found, own[service]); len(keys) > 0 {
+			offending = append(offending, containers[i])
+			findings = append(findings, fmt.Sprintf("service %q: its image sets reverse proxy labels (%s), which Aethera manages", service, strings.Join(keys, ", ")))
+		}
+	}
+	if len(offending) == 0 {
+		return nil
+	}
+	if _, err := query(append([]string{"container", "rm", "--force"}, offending...)...); err != nil {
+		fmt.Fprintf(out, "compose: warning: could not remove the refused containers: %v\n", err)
+	}
+	return bad("%s", strings.Join(dedupe(findings), "; "))
 }
 
 // onlyCompletedServicesStopped reports whether every container of the project is running, or exited with code 0.

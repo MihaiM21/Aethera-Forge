@@ -133,6 +133,9 @@ type API interface {
 	// is missing or not running. When ctx ends the process is killed where
 	// possible and ctx.Err() is returned.
 	ContainerExec(ctx context.Context, spec ExecSpec) (exitCode int, err error)
+	// ContainerTerminal starts spec.Argv with a TTY inside a running container
+	// and returns the live process. The caller closes it.
+	ContainerTerminal(ctx context.Context, spec TerminalSpec) (Terminal, error)
 	// RunHelper runs a short-lived helper container with one named volume at
 	// HelperVolumeTarget (image pulled when missing), streams its output, and
 	// always removes it. It returns the exit code.

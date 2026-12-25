@@ -44,6 +44,7 @@ function SettingsForm({
 }) {
   const [enabled, setEnabled] = React.useState(settings.enabled);
   const [allowForks, setAllowForks] = React.useState(settings.allowForks);
+  const [shareProduction, setShareProduction] = React.useState(settings.shareProduction ?? false);
   const [serverId, setServerId] = React.useState(settings.serverId ?? "");
   const [maxActive, setMaxActive] = React.useState(settings.maxActive == null ? "" : String(toNum(settings.maxActive)));
   const act = useAction();
@@ -63,6 +64,7 @@ function SettingsForm({
               api.putSettings(applicationId, {
                 enabled,
                 allowForks,
+                shareProduction,
                 serverId: serverId || null,
                 maxActive: maxActive.trim() ? Number(maxActive) : null,
               }),
@@ -105,14 +107,32 @@ function SettingsForm({
 
       <div className="border border-border px-3 py-3">
         <label className="flex items-start gap-3 text-sm">
+          <Switch
+            checked={shareProduction}
+            onCheckedChange={setShareProduction}
+            disabled={disabled || (!admin && !settings.shareProduction)}
+            aria-label="Share production secrets and networks with previews"
+          />
+          <span>
+            Give previews the application&apos;s secrets and networks
+            <span className="mt-1 block text-xs text-muted-foreground">
+              Off: previews get plain and preview variables only and cannot reach the environment&apos;s databases. On: unreviewed branches of the repository run with production access. Never
+              applies to forks.{!admin && " Only an administrator can turn this on."}
+            </span>
+          </span>
+        </label>
+      </div>
+
+      <div className="border border-border px-3 py-3">
+        <label className="flex items-start gap-3 text-sm">
           <Switch checked={allowForks} onCheckedChange={setAllowForks} disabled={disabled || (!admin && !settings.allowForks)} aria-label="Previews of pull requests from forks" />
           <span>
             Also deploy pull requests from forks
             <span className="mt-1 flex items-start gap-1.5 text-xs text-danger">
               <AlertTriangleIcon className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
               <span>
-                Dangerous: anyone who can open a pull request gets their code built and run on your server with this application&apos;s environment variables and secrets. Leave it off
-                unless the repository is private to people you trust.{!admin && " Only an administrator can turn this on."}
+                Dangerous: anyone who can open a pull request gets their code built and run on your server, with this application&apos;s plain and preview variables. Leave it off unless the
+                repository is private to people you trust.{!admin && " Only an administrator can turn this on."}
               </span>
             </span>
           </span>

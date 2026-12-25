@@ -65,6 +65,8 @@ public sealed class ResetPasswordCommandTests(AuthApiFactory factory) : IClassFi
         await session.ReadAsync(await session.LoginAsync("owner@example.com"), HttpStatusCode.OK);
         Assert.Equal(HttpStatusCode.OK, (await session.GetAsync("/api/v1/auth/me")).StatusCode);
         await AuthDb.ExecuteAsync(factory, "UPDATE users SET failed_login_count = 5, lockout_end_at = now() + interval '1 hour'");
+        await session.LoadCsrfAsync();
+        Assert.Equal(HttpStatusCode.Created, (await session.PostAsync("/api/v1/api-tokens", new { name = "ci", scopes = new[] { "read" } })).StatusCode);
 
         var run = await RunAsync("", "reset-password", "OWNER@example.com");
 
@@ -72,6 +74,7 @@ public sealed class ResetPasswordCommandTests(AuthApiFactory factory) : IClassFi
         Assert.True(run.Out.Length >= 12 && !run.Out.Contains(' '), "stdout carries just the generated password");
         Assert.DoesNotContain(run.Out, run.Err);
         Assert.Equal(HttpStatusCode.Unauthorized, (await session.GetAsync("/api/v1/auth/me")).StatusCode); // sessions revoked
+        Assert.Equal(0, await AuthDb.ScalarAsync<long>(factory, "SELECT count(*) FROM api_tokens WHERE revoked_at IS NULL")); // and API tokens
 
         var old = ApiClient.Create(factory);
         Assert.Equal(HttpStatusCode.Unauthorized, (await old.LoginAsync("owner@example.com")).StatusCode);

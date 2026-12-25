@@ -47,10 +47,10 @@ internal static class BuildEndpoints
         {
             var c = await db.GitCredentials.AsNoTracking().Include(x => x.Secret).FirstOrDefaultAsync(x => x.Id == cid && x.OrganizationId == org, ct)
                     ?? throw new ApiProblemException(ApiProblems.NotFound("git_credential", cid));
+            if (GitCredentialHost.Refusal(c.Host, c.Kind, request.RepositoryUrl) is { } refusal)
+                throw new ApiProblemException(ApiProblems.Validation([FieldError.AtPointer("/gitCredentialId", "git_credential.host_mismatch", refusal)]));
             var (_, value) = await vault.RevealAsync(c.Secret, null, ct);
-            credential = c.Kind == GitCredentialKind.DeployKey
-                ? new GitCredentialSpec(c.Id.ToString(), SshPrivateKey: new SecretValue(value))
-                : new GitCredentialSpec(c.Id.ToString(), c.Username, new SecretValue(value));
+            credential = GitCredentialSpec.For(c, value);
         }
 
         var command = new BuildDetectCommand(new GitSourceSpec(request.RepositoryUrl, request.Branch, Depth: 1, Credentials: credential), request.ContextPath);

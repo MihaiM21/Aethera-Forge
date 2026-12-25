@@ -5,6 +5,9 @@ import type {
   ApiToken,
   AuditEvent,
   BuildDetectResponse,
+  CoolifyImport,
+  CoolifyImportRequest,
+  CoolifyPreview,
   CreateApplicationRequest,
   ComposeInspect,
   CreateDomainRequest,
@@ -29,6 +32,8 @@ import type {
   Environment,
   ExportRecoveryKitRequest,
   GitCredential,
+  GitHubManifest,
+  GitHubRepository,
   Job,
   Maintenance,
   MaintenanceReport,
@@ -44,6 +49,7 @@ import type {
   ResilienceOverview,
   RuntimeLogs,
   Secret,
+  SharedVariable,
   Service,
   ServiceSummary,
   ServiceTemplate,
@@ -98,6 +104,15 @@ export function createResourcesApi(client: ApiClient) {
         client.post<Environment>(`/projects/${enc(id)}/environments`, body),
     },
 
+    /** Variables of a project or of one environment, referred to as `{{project.KEY}}` or `{{environment.KEY}}`. */
+    sharedVariables: {
+      list: (scope: "projects" | "environments", id: string, o: Signal = {}) =>
+        client.get<Page<SharedVariable>>(`/${scope}/${enc(id)}/variables`, { query: { limit: 100 }, signal: o.signal }),
+      create: (scope: "projects" | "environments", id: string, body: { key: string; value?: string; secretId?: string }) =>
+        client.post<SharedVariable>(`/${scope}/${enc(id)}/variables`, body),
+      remove: (scope: "projects" | "environments", id: string, variableId: string) => client.delete<void>(`/${scope}/${enc(id)}/variables/${enc(variableId)}`),
+    },
+
     applications: {
       list: (q: ApplicationsQuery = {}, o: Signal = {}) =>
         client.get<Page<ApplicationSummary>>("/applications", {
@@ -150,8 +165,8 @@ export function createResourcesApi(client: ApiClient) {
       update: (kind: "applications" | "services", id: string, envId: string, body: Partial<CreateEnvVarRequest>) =>
         client.patch<EnvVar>(`${workload(kind, id)}/env-vars/${enc(envId)}`, body),
       remove: (kind: "applications" | "services", id: string, envId: string) => client.delete<void>(`${workload(kind, id)}/env-vars/${enc(envId)}`),
-      importDotenv: (kind: "applications" | "services", id: string, content: string) =>
-        client.post<{ created: number; updated: number }>(`${workload(kind, id)}/env-vars/import`, { content }),
+      importDotenv: (kind: "applications" | "services", id: string, content: string, options: { overwrite?: boolean; secretKeys?: string[] } = {}) =>
+        client.post<{ created: string[]; updated: string[]; skipped: string[] }>(`${workload(kind, id)}/env-vars/import`, { content, ...options }),
     },
 
     volumes: {
@@ -227,16 +242,29 @@ export function createResourcesApi(client: ApiClient) {
       test: (id: string) => client.post<RegistryTestResult>(`/registries/${enc(id)}/test`),
     },
 
+    imports: {
+      previewCoolify: (body: { url: string; token: string }) => client.post<CoolifyPreview>("/imports/coolify/preview", body),
+      fromCoolify: (body: CoolifyImportRequest) => client.post<CoolifyImport>("/imports/coolify", body),
+    },
     gitCredentials: {
       list: (o: Signal = {}) => client.get<Page<GitCredential>>("/git-credentials", o),
-      create: (body: { name: string; kind: "token" | "deployKey" | "basicAuth"; provider?: string; username?: string; value: string; publicKey?: string }) =>
+      create: (body: { name: string; kind: "token" | "deployKey" | "basicAuth"; provider?: string; host?: string; username?: string; value: string; publicKey?: string }) =>
         client.post<GitCredential>("/git-credentials", body),
+      /** A GitHub App: post the returned manifest to GitHub, then complete with what GitHub sends back. */
+      startGitHubApp: (body: { name?: string; organization?: string }) => client.post<GitHubManifest>("/git-credentials/github-app/manifest", body),
+      completeGitHubApp: (body: { code: string; state: string }) => client.post<GitCredential>("/git-credentials/github-app", body),
+      /** Asks GitHub where the app is installed. */
+      refreshInstallation: (id: string) => client.post<GitCredential>(`/git-credentials/${enc(id)}/github-app/installation`),
+      repositories: (id: string, o: Signal = {}) => client.get<{ items: GitHubRepository[] }>(`/git-credentials/${enc(id)}/repositories`, o),
+      /** The only server the credential is used for. */
+      setHost: (id: string, host: string) => client.patch<GitCredential>(`/git-credentials/${enc(id)}`, { host }),
       /** Needs the credential name as `?confirm=`; 409 `git_credential.in_use` while an application uses it. */
       remove: (id: string, confirm: string) => client.delete<void>(`/git-credentials/${enc(id)}`, { query: { confirm } }),
     },
 
     account: {
-      changePassword: (currentPassword: string, newPassword: string) => client.post<void>("/auth/password", { currentPassword, newPassword }),
+      changePassword: (currentPassword: string, newPassword: string, revokeApiTokens = false) =>
+        client.post<void>("/auth/password", { currentPassword, newPassword, revokeApiTokens }),
     },
 
     users: {

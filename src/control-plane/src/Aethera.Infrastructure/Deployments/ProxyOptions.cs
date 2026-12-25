@@ -25,4 +25,7 @@ public sealed class ProxyOptions
 
     /// <summary>Serve <see cref="ControlPlaneDomain"/> over HTTPS (HTTP redirects to it).</summary>
     public bool ControlPlaneHttps { get; set; } = true;
+
+    /// <summary>Set at start from the master key (<see cref="ProxyTrust"/>); not a setting.</summary>
+    public string? TrustToken { get; set; }
 }

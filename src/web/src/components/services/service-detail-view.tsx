@@ -24,6 +24,9 @@ import { MovePanel } from "@/components/applications/move-panel";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { isApiError } from "@/lib/api/errors";
 import { navigateTo } from "@/lib/navigate";
+import { useAuth } from "@/lib/auth/auth-context";
+import { isAdminRole } from "@/components/ops/settings-view";
+import { TerminalTab } from "@/components/resources/terminal-tab";
 import { resourcesApi, type ResourcesApi } from "@/lib/resources/api";
 import { runtimeToChunks } from "@/lib/resources/use-logs";
 import type { Service, ServiceTemplate } from "@/lib/resources/types";
@@ -37,13 +40,14 @@ import { publishedAddress } from "@/lib/mesh/format";
 import { WorkloadBackupsTab } from "@/components/backups/workload-backups-tab";
 import { ScheduledTasksTab } from "@/components/tasks/scheduled-tasks-tab";
 
-export const SERVICE_TABS = ["overview", "deployments", "logs", "environment", "domains", "storage", "backups", "tasks", "settings"] as const;
+export const SERVICE_TABS = ["overview", "deployments", "logs", "terminal", "environment", "domains", "storage", "backups", "tasks", "settings"] as const;
 export type ServiceTab = (typeof SERVICE_TABS)[number];
 
 const TAB_LABEL: Record<ServiceTab, string> = {
   overview: "Overview",
   deployments: "Deployments",
   logs: "Logs",
+  terminal: "Terminal",
   environment: "Environment",
   domains: "Domains",
   storage: "Storage",
@@ -229,6 +233,8 @@ export function ServiceDetailView({ api = resourcesApi, id: idProp }: { api?: Re
   const id = idProp ?? routeId;
   const [tab, setTab] = React.useState<ServiceTab>("overview");
   const act = useAction();
+  const { me } = useAuth();
+  const admin = isAdminRole(me?.role);
 
   React.useEffect(() => {
     const apply = () => setTab(serviceTabFromHash(window.location.hash));
@@ -334,7 +340,7 @@ export function ServiceDetailView({ api = resourcesApi, id: idProp }: { api?: Re
         )}
         <Tabs value={tab} onValueChange={onTab}>
           <TabsList className="overflow-x-auto" aria-label="Service sections">
-            {SERVICE_TABS.map((t) => (
+            {SERVICE_TABS.filter((t) => t !== "terminal" || admin).map((t) => (
               <TabsTrigger key={t} value={t}>
                 {TAB_LABEL[t]}
               </TabsTrigger>
@@ -347,6 +353,7 @@ export function ServiceDetailView({ api = resourcesApi, id: idProp }: { api?: Re
             {tab === "deployments" && <ServiceDeployments service={s} api={api} />}
           </TabsContent>
           <TabsContent value="logs">{tab === "logs" && <ServiceLogs service={s} api={api} />}</TabsContent>
+          <TabsContent value="terminal">{tab === "terminal" && admin && <TerminalTab workloadId={s.id} />}</TabsContent>
           <TabsContent value="environment">{tab === "environment" && <EnvTab kind="services" id={s.id} slug={s.slug} api={api} />}</TabsContent>
           <TabsContent value="domains">{tab === "domains" && <DomainsTab kind="services" id={s.id} api={api} />}</TabsContent>
           <TabsContent value="storage">{tab === "storage" && <StorageTab kind="services" id={s.id} api={api} />}</TabsContent>

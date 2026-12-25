@@ -132,6 +132,20 @@ public sealed class ComposeInspectorTests
         Assert.All(analysis.RestrictedOptions, f => Assert.NotEmpty(f.Reason));
     }
 
+    [Theory]
+    [InlineData("labels: { traefik.http.routers.x.rule: \"Host(`a.example`)\" }", "/services/web/labels/traefik.http.routers.x.rule")]
+    [InlineData("labels: [ \"Traefik.enable=true\" ]", "/services/web/labels/Traefik.enable")]
+    [InlineData("labels: { aethera.workload: other }", "/services/web/labels/aethera.workload")]
+    [InlineData("labels: [ \"${NAME}.rule=x\" ]", "/services/web/labels/${NAME}.rule")]
+    [InlineData("build: { context: ., labels: { traefik.tcp.routers.x.rule: y } }", "/services/web/build/labels/traefik.tcp.routers.x.rule")]
+    [InlineData("label_file: ./labels", "/services/web/label_file")]
+    public void LabelsAetheraManages_AreFound(string line, string pointer) =>
+        Assert.Contains(pointer, Analyze($"services:\n  web:\n    image: nginx\n    {line}\n").ManagedLabels.Select(f => f.Pointer));
+
+    [Fact]
+    public void OtherLabels_AndOptingOutOfTheProxy_AreAllowed() =>
+        Assert.Empty(Analyze("services:\n  web:\n    image: nginx\n    labels: { team: a, traefik.enable: \"false\" }\n").ManagedLabels);
+
     [Fact]
     public void BindSources_AreReportedForTheHostPathPolicy()
     {

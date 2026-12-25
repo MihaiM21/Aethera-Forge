@@ -1,3 +1,5 @@
+using Aethera.Infrastructure.Crypto;
+using Aethera.Infrastructure.Deployments;
 using System.Net;
 using Aethera.Api.Http;
 using Aethera.Infrastructure;
@@ -69,6 +71,27 @@ public sealed class ForwardedHeadersTests : IDisposable
         var untrusted = await WhereAsync("192.0.2.50", null, "203.0.113.7", "https");
         Assert.Equal("192.0.2.50", untrusted.Ip);
         Assert.Equal("http", untrusted.Scheme);
+    }
+
+    [Fact]
+    public async Task AethersOwnProxy_IsRecognisedByItsSecret_WhateverItsAddress()
+    {
+        using var factory = FakeRemoteIpStartupFilter.From(_factory, "172.20.0.9");
+        using var client = factory.CreateClient();
+        var secret = ProxyTrust.Token(factory.Services.GetRequiredService<MasterKeyring>());
+
+        async Task<(string? Ip, string Scheme)> AskAsync(string presented)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/_test/where");
+            request.Headers.TryAddWithoutValidation(ProxyTrust.HeaderName, presented);
+            request.Headers.TryAddWithoutValidation("X-Forwarded-For", "198.51.100.1, 203.0.113.7");
+            request.Headers.TryAddWithoutValidation("X-Forwarded-Proto", "https");
+            var body = await (await client.SendAsync(request)).ReadJsonAsync();
+            return (body["ip"]?.GetValue<string>(), body.Str("scheme"));
+        }
+
+        Assert.Equal(("203.0.113.7", "https"), await AskAsync(secret));
+        Assert.Equal(("172.20.0.9", "http"), await AskAsync(new string('0', secret.Length)));
     }
 
     [Fact]

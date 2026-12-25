@@ -12,6 +12,7 @@ import "aethera/agent/v1/commands.proto";
 import "aethera/agent/v1/common.proto";
 import "aethera/agent/v1/discovery.proto";
 import "aethera/agent/v1/metrics.proto";
+import "aethera/agent/v1/terminal.proto";
 import "google/protobuf/duration.proto";
 import "google/protobuf/timestamp.proto";
 
@@ -62,6 +63,8 @@ message AgentMessage {
     LogChunk log_chunk = 8;
     EventNotice event = 9;
     Pong pong = 10;
+    TerminalOutput terminal_output = 11;
+    TerminalExit terminal_exit = 12;
   }
 }
 
@@ -226,6 +229,11 @@ message ControlMessage {
     CertRotationHint cert_rotation = 5;
     LogFlowControl log_flow_control = 6;
     Disconnect disconnect = 7;
+    TerminalOpen terminal_open = 8;
+    TerminalInput terminal_input = 9;
+    TerminalResize terminal_resize = 10;
+    TerminalAck terminal_ack = 11;
+    TerminalClose terminal_close = 12;
   }
 }
 

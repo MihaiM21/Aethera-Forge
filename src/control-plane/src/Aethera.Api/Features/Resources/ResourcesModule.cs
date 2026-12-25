@@ -40,6 +40,7 @@ public static class ResourcesModule
         services.AddHostedService<TrustPolicyStartupCheck>();
 
         services.TryAddScoped<SecretVault>();
+        services.TryAddSingleton<Aethera.Infrastructure.Imports.ICoolifyApi>(_ => new Aethera.Infrastructure.Imports.CoolifyClient());
         services.TryAddSingleton<IDnsResolver, SystemDnsResolver>();
         services.TryAddSingleton<Aethera.Infrastructure.Registries.IRegistryConnectionTester, Aethera.Infrastructure.Registries.RegistryConnectionTester>();
         return services;
@@ -55,6 +56,8 @@ public static class ResourcesModule
         ServiceEndpoints.Map(api);
         EnvVarEndpoints.Map(api, "applications", "application");
         EnvVarEndpoints.Map(api, "services", "service");
+        SharedVariableEndpoints.Map(api);
+        Imports.CoolifyImportEndpoints.Map(api);
         SecretEndpoints.Map(api);
         RegistryEndpoints.Map(api);
         VolumeEndpoints.Map(api);

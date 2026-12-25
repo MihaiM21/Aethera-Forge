@@ -61,6 +61,20 @@ internal static class ApplicationEndpoints
         CreateApplicationRequest request, HttpContext http, AetheraDbContext db, ICurrentActor actor, IAuditLog audit, TrustPolicy trust,
         IOptions<ProxyOptions> proxy, IPlacementService placement, ServerCapacityReader capacities, CancellationToken ct)
     {
+        var (app, warnings, details) = await AddAsync(request, db, actor, trust, proxy.Value, placement, capacities, ct);
+        await audit.RecordAsync("application.created", "application", app.Id, details, ct); // saves
+        http.SetETag(app.RowVersion);
+        return TypedResults.Created(ResourceHttp.Path("applications", app.Id), ToResponse(app, warnings));
+    }
+
+    /// <summary>
+    /// Everything a create does except saving: the application is added to <paramref name="db"/> and the caller saves it, together with
+    /// whatever else belongs to it (the Coolify import adds variables and domains). The request must have passed validation.
+    /// </summary>
+    internal static async Task<(Application App, List<string> Warnings, object AuditDetails)> AddAsync(
+        CreateApplicationRequest request, AetheraDbContext db, ICurrentActor actor, TrustPolicy trust, ProxyOptions proxy,
+        IPlacementService placement, ServerCapacityReader capacities, CancellationToken ct)
+    {
         var org = actor.Org();
         TrustChecks.CheckCompose(actor, trust, request.Compose?.InlineContent, "/compose/inlineContent");
         TrustChecks.CheckPorts(actor, trust, request.Runtime?.Ports);
@@ -90,17 +104,18 @@ internal static class ApplicationEndpoints
         app.Environment = environment;
         await ApplySourcesAsync(db, org, app, request.GitSource, request.Image, request.Compose, request.Build, _ => true, null, create: true, resetBuild: false, ct);
         RuntimeMapper.Apply(app, request.Runtime, _ => true);
+        if (request.Deploy is { } deploy) ApplyDeploySettings(app, deploy, _ => true);
 
         db.Applications.Add(app);
         if (request.AutoDomain == false) app.AutoDomainAssigned = true;
         else if (kind != ApplicationSourceKind.Compose)
-            await DefaultDomainService.AssignAsync(db, app, null, await ProxyConfigurator.AcmeAvailableAsync(db, proxy.Value, ct), ct);
-        await audit.RecordAsync("application.created", "application", app.Id,
-            new { name, slug, environmentId = environment.Id, projectId = environment.ProjectId, serverId = server.Id, sourceKind = kind,
-                  placement = placed.Automatic ? "automatic" : "chosen", buildServerId = buildServer?.Id, warnings = warnings.Count }, ct);
+            await DefaultDomainService.AssignAsync(db, app, null, await ProxyConfigurator.AcmeAvailableAsync(db, proxy, ct), ct);
 
-        http.SetETag(app.RowVersion);
-        return TypedResults.Created(ResourceHttp.Path("applications", app.Id), ToResponse(app, warnings));
+        return (app, warnings, new
+        {
+            name, slug, environmentId = environment.Id, projectId = environment.ProjectId, serverId = server.Id, sourceKind = kind,
+            placement = placed.Automatic ? "automatic" : "chosen", buildServerId = buildServer?.Id, warnings = warnings.Count,
+        });
     }
 
     private static async Task<Ok<ApplicationResponse>> Get(Guid id, HttpContext http, AetheraDbContext db, ICurrentActor actor, CancellationToken ct)
@@ -181,9 +196,30 @@ internal static class ApplicationEndpoints
             changed.Add("runtime");
         }
 
+        if (patch.Has("deploy") && body.Deploy is { } settings)
+        {
+            if (!ApplicationRules.UsesGit(kind) && settings.WatchPaths is { Count: > 0 }) NotApplicable("deploy/watchPaths");
+            if (kind != ApplicationSourceKind.Compose && !string.IsNullOrEmpty(settings.Service)) NotApplicable("deploy/service");
+            ApplyDeploySettings(app, settings, path => patch.Has("deploy." + path));
+            changed.Add("deploy");
+        }
+
         await audit.RecordAsync("application.updated", "application", id, new { slug = app.Slug, changed }, ct);
         http.SetETag(app.RowVersion);
         return TypedResults.Ok(ToResponse(app, warnings));
+    }
+
+    private static void ApplyDeploySettings(Application app, DeploySettingsRequest settings, Func<string, bool> has)
+    {
+        static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        if (has("preDeployCommand")) app.PreDeployCommand = Blank(settings.PreDeployCommand);
+        if (has("postDeployCommand")) app.PostDeployCommand = Blank(settings.PostDeployCommand);
+        if (has("service")) app.HookService = Blank(settings.Service);
+        if (has("watchPaths"))
+        {
+            var paths = (settings.WatchPaths ?? []).Select(p => p.Trim()).Where(p => p.Length > 0).ToList();
+            app.WatchPaths = paths.Count == 0 ? null : string.Join('\n', paths);
+        }
     }
 
     /// <summary>
@@ -228,7 +264,9 @@ internal static class ApplicationEndpoints
             ? new BuildConfigResponse(b.Engine, b.Context, b.DockerfilePath, b.DockerfileInline, b.InstallCommand, b.BuildCommand, b.StartCommand,
                 b.OutputDirectory, ToJson(b.BuildArgs), b.CacheEnabled, b.TargetPlatform)
             : null,
-        RuntimeMapper.ToResponse(a), ToJson(a.CustomLabels), a.CreatedAt, a.UpdatedAt, a.BuildServerId, warnings ?? []);
+        RuntimeMapper.ToResponse(a), ToJson(a.CustomLabels), a.CreatedAt, a.UpdatedAt,
+        new DeploySettingsResponse(a.PreDeployCommand, a.PostDeployCommand, a.HookService, Aethera.Engine.Git.WatchPathMatcher.Parse(a.WatchPaths)),
+        a.BuildServerId, warnings ?? []);
 
     // A JsonObject, not a dictionary: dictionary keys would be run through the camelCase policy, and build argument names are exact.
     private static JsonObject ToJson(IReadOnlyDictionary<string, string> values)
@@ -276,6 +314,14 @@ internal static class ApplicationEndpoints
                     throw Lookups.BadReference("/gitSource/gitCredentialId", "git credential");
                 existing.GitCredentialId = git.GitCredentialId;
             }
+
+            // A credential only goes to its own server: checked whenever the address or the credential changes (ADR 0006).
+            if ((has("gitSource.repositoryUrl") || has("gitSource.gitCredentialId") || create) && existing.GitCredentialId is { } bound)
+            {
+                var credential = await db.GitCredentials.AsNoTracking().FirstOrDefaultAsync(c => c.Id == bound && c.OrganizationId == org, ct);
+                if (credential is not null && GitCredentialHost.Refusal(credential.Host, credential.Kind, existing.RepositoryUrl) is { } refusal)
+                    throw new ApiProblemException(ApiProblems.Validation([FieldError.AtPointer("/gitSource/gitCredentialId", "git_credential.host_mismatch", refusal)]));
+            }
         }
 
         if (image is not null)
@@ -295,6 +341,14 @@ internal static class ApplicationEndpoints
             {
                 if (image.RegistryId is { } registryId) await db.RequireRegistryAsync(org, registryId, "/image/registryId", ct);
                 existing.RegistryId = image.RegistryId;
+            }
+
+            // A registry's password only goes to that registry: checked whenever the image or the registry changes (ADR 0006).
+            if ((has("image.image") || has("image.registryId") || create) && existing.RegistryId is { } boundRegistry)
+            {
+                var registry = await db.Registries.AsNoTracking().FirstOrDefaultAsync(r => r.Id == boundRegistry && r.OrganizationId == org, ct);
+                if (registry is not null && RegistryHosts.Refusal(registry.Url, existing.Image) is { } refusal)
+                    throw new ApiProblemException(ApiProblems.Validation([FieldError.AtPointer("/image/registryId", "registry.host_mismatch", refusal)]));
             }
         }
 

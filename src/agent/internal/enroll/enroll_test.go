@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -50,7 +51,7 @@ func TestEnrollStoresIdentityKeyAndCertificates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st.Mode().Perm() != 0o600 {
+	if runtime.GOOS != "windows" && (st.Mode().Perm() != 0o600) {
 		t.Fatalf("private key mode = %v, want 0600", st.Mode().Perm())
 	}
 	keyPEM, _ := os.ReadFile(dir.KeyPath())
@@ -202,7 +203,7 @@ func TestRenewUsesNewKeyAndUpdatesIdentity(t *testing.T) {
 	if oldLeaf.Serial == newLeaf.Serial || !after.NotAfter.After(before.NotAfter) {
 		t.Fatalf("certificate not renewed: %v -> %v", before.NotAfter, after.NotAfter)
 	}
-	if st, _ := os.Stat(dir.KeyPath()); st.Mode().Perm() != 0o600 {
+	if st, _ := os.Stat(dir.KeyPath()); runtime.GOOS != "windows" && (st.Mode().Perm() != 0o600) {
 		t.Fatalf("renewed key mode %v", st.Mode().Perm())
 	}
 	if cp.RenewCalls != 1 {

@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 
 namespace Aethera.Api.Tests.Auth;
 
@@ -25,6 +26,27 @@ public sealed class SetupTests(AuthApiFactory factory) : IClassFixture<AuthApiFa
 
         var after = await client.ReadAsync(await client.GetAsync("/api/v1/auth/setup"), HttpStatusCode.OK);
         Assert.False(after["setupRequired"]!.GetValue<bool>());
+    }
+
+    [RequiresDatabaseFact]
+    public async Task Setup_AsksForTheInstallersToken_WhenOneIsSet()
+    {
+        using var guarded = factory.WithWebHostBuilder(b => b.UseSetting("Aethera:Setup:Token", "install-token-123"));
+        using var http = guarded.CreateClient();
+        Assert.Contains("\"tokenRequired\":true", await http.GetStringAsync("/api/v1/auth/setup"));
+
+        foreach (var token in new[] { null, "", "install-token-124" })
+        {
+            var refused = await http.PostAsJsonAsync("/api/v1/auth/setup",
+                new { email = "thief@example.com", password = ApiClient.Password, displayName = "T", organizationName = "T Inc", setupToken = token });
+            Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+            Assert.Contains("auth.setup_token_invalid", await refused.Content.ReadAsStringAsync());
+        }
+
+        Assert.Equal(0, await AuthDb.ScalarAsync<long>(factory, "SELECT count(*) FROM users"));
+        var created = await http.PostAsJsonAsync("/api/v1/auth/setup",
+            new { email = "owner@example.com", password = ApiClient.Password, displayName = "O", organizationName = "Acme Inc", setupToken = "install-token-123" });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
     }
 
     [RequiresDatabaseFact]

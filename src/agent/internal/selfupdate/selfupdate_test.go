@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -89,7 +90,7 @@ func TestApplySwapsBinaryKeepsPreviousAndRestarts(t *testing.T) {
 		t.Fatalf("previous binary not preserved: %q", prev)
 	}
 	st, _ := os.Stat(f.exe)
-	if st.Mode()&0o100 == 0 {
+	if runtime.GOOS != "windows" && st.Mode()&0o100 == 0 {
 		t.Fatal("new binary is not executable")
 	}
 	if _, err := os.Stat(f.exe + ".new"); !os.IsNotExist(err) {

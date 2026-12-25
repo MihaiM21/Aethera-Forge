@@ -179,7 +179,13 @@ public sealed record DiscoveryInfo(
 
 public enum BuildEngineKind { Unspecified = 0, Dockerfile = 1, Nixpacks = 2, Static = 3, Image = 4 }
 
-public sealed record GitCredentialSpec(string CredentialsRef, string? HttpsUsername = null, SecretValue? HttpsToken = null, SecretValue? SshPrivateKey = null, string? KnownHosts = null);
+public sealed record GitCredentialSpec(string CredentialsRef, string? HttpsUsername = null, SecretValue? HttpsToken = null, SecretValue? SshPrivateKey = null, string? KnownHosts = null)
+{
+    /// <summary>The material of a stored credential. The caller has checked <see cref="GitCredentialHost.Refusal"/> for the repository.</summary>
+    public static GitCredentialSpec For(GitCredential credential, string material) => credential.Kind == GitCredentialKind.DeployKey
+        ? new GitCredentialSpec(credential.Id.ToString(), SshPrivateKey: new SecretValue(material))
+        : new GitCredentialSpec(credential.Id.ToString(), credential.Username, new SecretValue(material));
+}
 
 public sealed record GitSourceSpec(string Url, string? Ref = null, string? Commit = null, int Depth = 0, bool Submodules = false, GitCredentialSpec? Credentials = null);
 

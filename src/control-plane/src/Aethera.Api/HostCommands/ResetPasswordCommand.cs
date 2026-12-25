@@ -67,6 +67,10 @@ public sealed class PasswordResetService(AetheraDbContext db, PasswordService pa
         });
         await db.SaveChangesAsync(cancellationToken);
         await sessions.RevokeAllAsync(user.Id, cancellationToken: cancellationToken);
+        // A reset is the answer to "someone else may have been in this account": what they could have created must stop working too.
+        var now = clock.UtcNow;
+        await db.ApiTokens.Where(t => t.CreatedByUserId == user.Id && t.RevokedAt == null)
+            .ExecuteUpdateAsync(set => set.SetProperty(t => t.RevokedAt, now).SetProperty(t => t.UpdatedAt, now), cancellationToken);
         return new PasswordResetResult(PasswordResetStatus.Reset, generated ? password : null);
     }
 }

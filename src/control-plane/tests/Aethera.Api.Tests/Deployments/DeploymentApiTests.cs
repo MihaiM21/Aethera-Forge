@@ -6,6 +6,7 @@ using Aethera.Api.Tests.Agents;
 using Aethera.Api.Tests.Resources;
 using Aethera.Domain;
 using Aethera.Domain.Transport;
+using Aethera.Infrastructure.GitHub;
 using Aethera.Infrastructure.Persistence;
 using Aethera.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -22,11 +23,18 @@ public sealed class DeploymentsFixture : IDisposable
     {
         Base = new AetheraApiFactory();
         Transport = new FakeServerTransport();
-        Factory = Jobs.JobsApiFixture.Configure(Base).WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        Factory = Jobs.JobsApiFixture.Configure(Base).WithWebHostBuilder(builder =>
         {
-            services.RemoveAll<IServerTransport>();
-            services.AddSingleton<IServerTransport>(Transport);
-        }));
+            builder.UseSetting("Aethera:PublicUrl", "https://aethera.test");
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IServerTransport>();
+                services.AddSingleton<IServerTransport>(Transport);
+                // No test talks to the real GitHub.
+                services.RemoveAll<GitHubAppClient>();
+                services.AddSingleton(sp => new GitHubAppClient(new HttpClient(GitHub), sp.GetRequiredService<IClock>()));
+            });
+        });
     }
 
     public AetheraApiFactory Base { get; }
@@ -34,6 +42,8 @@ public sealed class DeploymentsFixture : IDisposable
     public Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> Factory { get; }
 
     public FakeServerTransport Transport { get; }
+
+    public FakeGitHub GitHub { get; } = new();
 
     public async Task<Tenant> NewTenantAsync() => new(Factory, await Factory.SeedIdentityAsync());
 
@@ -320,6 +330,33 @@ public sealed partial class DeploymentApiTests(DeploymentsFixture fixture)
 
         var deliveries = await t.Developer.GetJsonAsync($"/api/v1/applications/{appId}/webhook/deliveries");
         Assert.Single(deliveries.AsArray());
+    }
+
+    [RequiresDatabaseFact]
+    public async Task A_push_deploys_only_when_a_watched_file_changed()
+    {
+        var (t, appId, path, secret) = await GitAppWithWebhookAsync();
+        var patched = await t.Developer.PatchAsync($"/api/v1/applications/{appId}", Json.Body(new { deploy = new { watchPaths = new[] { "apps/web/**", "package.json" } } }));
+        Assert.Equal(HttpStatusCode.OK, patched.StatusCode);
+        var anonymous = fixture.Factory.CreateAnonymousClient();
+
+        HttpRequestMessage Changing(string file, string delivery)
+        {
+            var body = "{\"ref\":\"refs/heads/main\",\"before\":\"aaa1111\",\"after\":\"abc123def456\",\"commits\":[{\"added\":[],\"removed\":[],\"modified\":[\"" + file + "\"]}]}";
+            var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+            request.Headers.Add("X-GitHub-Event", "push");
+            request.Headers.Add("X-GitHub-Delivery", delivery);
+            request.Headers.Add("X-Hub-Signature-256", "sha256=" + Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), Encoding.UTF8.GetBytes(body))).ToLowerInvariant());
+            return request;
+        }
+
+        var ignored = await (await anonymous.SendAsync(Changing("docs/readme.md", "w-1"))).ReadAsync();
+        Assert.Equal("ignored", ignored["outcome"]!.GetValue<string>().ToLowerInvariant());
+        Assert.Contains("watch paths", ignored["detail"]!.GetValue<string>());
+
+        var accepted = await anonymous.SendAsync(Changing("apps/web/page.tsx", "w-2"));
+        Assert.Equal(HttpStatusCode.Accepted, accepted.StatusCode);
+        Assert.Equal(1, await WithDbAsync(db => db.Deployments.CountAsync(d => d.WorkloadId == Guid.Parse(appId))));
     }
 
     [RequiresDatabaseFact]

@@ -624,7 +624,45 @@ func encodeAuth(a *agentv1.RegistryAuth) (string, error) {
 	})
 }
 
+// CheckRegistryAuth refuses a registry credential that belongs to another registry than the image reference: the daemon would
+// send it to whatever host the reference names.
+func CheckRegistryAuth(ref string, auth *agentv1.RegistryAuth) error {
+	if auth == nil || auth.GetServer() == "" {
+		return nil
+	}
+	server := auth.GetServer()
+	if i := strings.Index(server, "://"); i >= 0 {
+		server = server[i+3:]
+	}
+	if i := strings.IndexByte(server, '/'); i >= 0 {
+		server = server[:i]
+	}
+	named := dockerHubHost
+	if first, _, found := strings.Cut(ref, "/"); found &&
+		(strings.ContainsAny(first, ".:") || first == "localhost" || strings.ToLower(first) != first) {
+		named = first
+	}
+	if canonicalRegistry(server) != canonicalRegistry(named) {
+		return fmt.Errorf("registry credential for %s refused for an image on %s", canonicalRegistry(server), canonicalRegistry(named))
+	}
+	return nil
+}
+
+const dockerHubHost = "docker.io"
+
+func canonicalRegistry(host string) string {
+	host = strings.TrimSuffix(strings.ToLower(host), ":443")
+	switch host {
+	case "index.docker.io", "registry-1.docker.io", "registry.hub.docker.com":
+		return dockerHubHost
+	}
+	return host
+}
+
 func (s *SDK) ImagePull(ctx context.Context, ref string, auth *agentv1.RegistryAuth, platform string, progress func(string)) error {
+	if err := CheckRegistryAuth(ref, auth); err != nil {
+		return err
+	}
 	enc, err := encodeAuth(auth)
 	if err != nil {
 		return err

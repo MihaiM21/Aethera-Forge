@@ -30,11 +30,12 @@ public sealed record PreviewDto(
 /// </summary>
 public sealed record PreviewSettingsDto(
     bool Enabled, bool AllowForks, Guid? ServerId, int? MaxActive, int DefaultMaxActive, Guid EffectiveServerId, bool Supported, string? UnsupportedReason,
-    bool WebhookConfigured, GitProvider? WebhookProvider, string? WebhookPath, string? HostnamePattern);
+    bool WebhookConfigured, GitProvider? WebhookProvider, string? WebhookPath, string? HostnamePattern, bool ShareProduction = false);
 
 /// <param name="ServerId">Server the previews run on; null = the application's server. Only previews created afterwards use it.</param>
 /// <param name="MaxActive">Previews running at once; null = 10.</param>
-public sealed record UpdatePreviewSettingsRequest(bool Enabled, bool AllowForks, Guid? ServerId = null, int? MaxActive = null);
+/// <param name="ShareProduction">Previews of the repository's own branches get the application's secrets and networks. Administrators turn it on.</param>
+public sealed record UpdatePreviewSettingsRequest(bool Enabled, bool AllowForks, Guid? ServerId = null, int? MaxActive = null, bool ShareProduction = false);
 
 public sealed class UpdatePreviewSettingsValidator : AbstractValidator<UpdatePreviewSettingsRequest>
 {
@@ -110,12 +111,18 @@ internal static class PreviewEndpoints
         // Running the code of a fork is a trust decision about every stranger on the internet (ADR 0006): administrators only.
         if (request.AllowForks && !app.Previews.AllowForks && !actor.IsAdmin())
             throw new ApiProblemException(ApiProblems.Forbidden("Only an administrator can allow previews of pull requests from forks: their code runs with the application's variables."));
+        if (request.ShareProduction && !app.Previews.ShareProduction && !actor.IsAdmin())
+            throw new ApiProblemException(ApiProblems.Forbidden("Only an administrator can give previews the application's secrets and networks."));
         if (request.ServerId is { } serverId) await db.GetServerAsync(org, serverId, tracking: false, ct);
 
         var before = app.Previews;
-        app.Previews = new PreviewConfig { Enabled = request.Enabled, AllowForks = request.AllowForks, ServerId = request.ServerId, MaxActive = request.MaxActive };
+        app.Previews = new PreviewConfig
+        {
+            Enabled = request.Enabled, AllowForks = request.AllowForks, ShareProduction = request.ShareProduction, ServerId = request.ServerId,
+            MaxActive = request.MaxActive,
+        };
         await audit.RecordAsync("application.previews_configured", "application", app.Id,
-            new { enabled = request.Enabled, allowForks = request.AllowForks, serverId = request.ServerId, maxActive = request.MaxActive, wasEnabled = before.Enabled, hadForks = before.AllowForks }, ct);
+            new { enabled = request.Enabled, allowForks = request.AllowForks, shareProduction = request.ShareProduction, serverId = request.ServerId, maxActive = request.MaxActive, wasEnabled = before.Enabled, hadForks = before.AllowForks }, ct);
         await db.SaveChangesAsync(ct);
         return TypedResults.Ok(await ToSettingsAsync(db, app, ct));
     }
@@ -144,7 +151,8 @@ internal static class PreviewEndpoints
 
         return new PreviewSettingsDto(
             app.Previews.Enabled, app.Previews.AllowForks, app.Previews.ServerId, app.Previews.MaxActive, PreviewConfig.DefaultMaxActive, effectiveServerId, supported,
-            supported ? null : reason, webhook is { Enabled: true }, webhook?.Provider, webhook is null ? null : $"/webhooks/git/{webhook.Id}", pattern);
+            supported ? null : reason, webhook is { Enabled: true }, webhook?.Provider, webhook is null ? null : $"/webhooks/git/{webhook.Id}", pattern,
+            app.Previews.ShareProduction);
     }
 
     // ---- redeploy and remove ---------------------------------------------------------------------------------------------------------

@@ -24,6 +24,8 @@ public static class FailureCodes
     /// <summary>A port is published on the private network of a server that has no mesh address (ADR 0012).</summary>
     public const string NoMeshAddress = "network.no_mesh_address";
     public const string HealthTimeout = "health.timeout";
+    public const string PreDeployFailed = "hook.pre_deploy_failed";
+    public const string PostDeployFailed = "hook.post_deploy_failed";
     public const string ImageMissing = "image.missing";
     public const string UnknownStrategy = "strategy.unknown";
     public const string InternalError = "internal.error";

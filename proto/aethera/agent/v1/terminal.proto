@@ -1,0 +1,59 @@
+// An interactive shell inside one workload container (ADR 0016).
+//
+// A terminal is a session, not a Command: it has no result, idempotency key or
+// deadline. The control plane only names the container and the window size;
+// the agent picks the shell and applies the same target policy as
+// container_exec. Sessions end with the agent's control plane stream.
+syntax = "proto3";
+
+package aethera.agent.v1;
+
+option csharp_namespace = "Aethera.Agent.V1";
+option go_package = "github.com/mihaim21/aethera-forge/agent/gen/aethera/agent/v1;agentv1";
+
+// Control plane -> agent.
+message TerminalOpen {
+  string session_id = 1;
+  string container = 2;
+  uint32 columns = 3;
+  uint32 rows = 4;
+}
+
+// Control plane -> agent: keystrokes.
+message TerminalInput {
+  string session_id = 1;
+  bytes data = 2;
+}
+
+// Control plane -> agent.
+message TerminalResize {
+  string session_id = 1;
+  uint32 columns = 2;
+  uint32 rows = 3;
+}
+
+// Control plane -> agent: this many output bytes were delivered to the person,
+// so the agent may send that much more (flow control).
+message TerminalAck {
+  string session_id = 1;
+  uint32 bytes = 2;
+}
+
+// Control plane -> agent: end the session and its process.
+message TerminalClose {
+  string session_id = 1;
+}
+
+// Agent -> control plane: what the shell wrote.
+message TerminalOutput {
+  string session_id = 1;
+  bytes data = 2;
+}
+
+// Agent -> control plane: the session ended. No output follows.
+message TerminalExit {
+  string session_id = 1;
+  int32 exit_code = 2;
+  // Why it ended, when it was not the shell exiting on its own.
+  string error = 3;
+}

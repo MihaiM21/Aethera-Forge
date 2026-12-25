@@ -35,6 +35,10 @@ public static class ManagedSecrets
                      .Select(c => new { Secret = c.SecretId, c.Id, c.Name }).ToListAsync(ct))
             owners.TryAdd(c.Secret, new SecretOwnerResponse("gitCredential", c.Id, c.Name));
 
+        foreach (var w in await db.WebhookEndpoints.AsNoTracking().Where(w => ids.Contains(w.SecretId))
+                     .Select(w => new { Secret = w.SecretId, w.WorkloadId }).ToListAsync(ct))
+            owners.TryAdd(w.Secret, new SecretOwnerResponse("webhook", w.WorkloadId, "git webhook"));
+
         foreach (var d in await db.Domains.AsNoTracking().Where(d => d.BasicAuthSecretId != null && ids.Contains(d.BasicAuthSecretId.Value))
                      .Select(d => new { Secret = d.BasicAuthSecretId!.Value, d.Id, d.Hostname }).ToListAsync(ct))
             owners.TryAdd(d.Secret, new SecretOwnerResponse("domain", d.Id, d.Hostname));
@@ -69,6 +73,7 @@ public static class ManagedSecrets
             { Type: "registry" } => $"Use PATCH /api/v1/registries/{owner.Id} (an Administrator changes the password there).",
             { Type: "server" } => $"Use PATCH /api/v1/servers/{owner.Id} to replace the SSH credential.",
             { Type: "gitCredential" } => $"Use PATCH /api/v1/git-credentials/{owner.Id}.",
+            { Type: "webhook" } => $"Set the webhook up again with PUT /api/v1/applications/{owner.Id}/webhook to replace it.",
             { Type: "domain" } => $"It holds the basic auth users of /api/v1/domains/{owner.Id}; change them there.",
             { Type: "dnsProvider" } => $"Use PATCH /api/v1/dns-providers/{owner.Id} (an Administrator changes the API token there).",
             { Type: "backupDestination" } => $"Use PATCH /api/v1/backup-destinations/{owner.Id} (an Administrator changes the access key there).",

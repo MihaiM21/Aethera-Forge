@@ -68,6 +68,12 @@ export type Webhook = S["WebhookDto"];
 export type WebhookDelivery = S["WebhookDeliveryDto"];
 export type WebhookSetupRequest = S["WebhookSetupRequest"];
 export type GitCredential = S["GitCredentialResponse"];
+export type CoolifyPreview = S["CoolifyPreviewDto"];
+export type CoolifyImportRequest = S["CoolifyImportRequest"];
+export type CoolifyImport = S["CoolifyImportDto"];
+export type CoolifyImportResult = S["CoolifyImportResultDto"];
+export type GitHubManifest = S["GitHubManifestResponse"];
+export type GitHubRepository = S["GitHubRepositoryResponse"];
 
 export type Service = S["ServiceResponse"];
 export type ServiceSummary = S["ServiceSummary"];
@@ -75,6 +81,7 @@ export type ServiceTemplate = S["ServiceTemplate"];
 export type CreateServiceRequest = S["CreateServiceRequest"];
 export type UpdateServiceRequest = S["UpdateServiceRequest"];
 
+export type SharedVariable = S["SharedVariableResponse"];
 export type Secret = S["SecretResponse"];
 export type CreateSecretRequest = S["CreateSecretRequest"];
 export type MoveWorkloadResponse = S["MoveWorkloadResponse"];

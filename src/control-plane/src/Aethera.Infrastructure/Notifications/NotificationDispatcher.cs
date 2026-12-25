@@ -108,7 +108,8 @@ public sealed class NotificationDispatcher(
     /// <summary>Delivers <paramref name="payload"/> to <paramref name="channel"/>.</summary>
     public async Task<DeliveryResult> DeliverAsync(NotificationChannel channel, NotificationPayload payload, Guid deliveryId, CancellationToken cancellationToken)
     {
-        var rendered = NotificationMessageBuilder.Render(payload, await Deployments.ProxySettingsStore.PublicUrlAsync(db, options.Value.PublicUrl, cancellationToken));
+        var publicUrl = await Deployments.ProxySettingsStore.PublicUrlAsync(db, options.Value.PublicUrl, cancellationToken);
+        var rendered = NotificationMessageBuilder.Render(payload, publicUrl);
         if (channel.Kind == NotificationChannelKind.Email)
         {
             var recipients = await RecipientsAsync(channel, cancellationToken);
@@ -120,13 +121,23 @@ public sealed class NotificationDispatcher(
         try
         {
             secret = await secrets.ReadAsync(channel.WebhookSecretId, cancellationToken);
+            if (ChatChannelPolicy.IsChat(channel.Kind))
+            {
+                if (secret is null) return new DeliveryResult(false, "The channel has no webhook URL or bot token.");
+                var url = channel.Kind == NotificationChannelKind.Telegram ? $"https://api.telegram.org/bot{secret}/sendMessage" : secret;
+                await webhook.PostJsonAsync(url, NotificationMessageBuilder.ChatJson(channel.Kind, payload, publicUrl, channel.ChatId), cancellationToken);
+                return DeliveryResult.Success;
+            }
+
             if (secret is null || channel.WebhookUrl is null) return new DeliveryResult(false, "The webhook has no URL or signing secret.");
             await webhook.SendAsync(channel.WebhookUrl, payload.Type, deliveryId, rendered.WebhookJson, secret, cancellationToken);
             return DeliveryResult.Success;
         }
         catch (WebhookSendException ex)
         {
-            return new DeliveryResult(false, secret is null ? ex.Message : ex.Message.Replace(secret, "********", StringComparison.Ordinal), ex.Retryable);
+            var error = secret is null ? ex.Message : ex.Message.Replace(secret, "********", StringComparison.Ordinal);
+            if (channel.Kind == NotificationChannelKind.Telegram && !ex.Retryable) error += " Check the bot token, the chat ID and that the bot is in the chat.";
+            return new DeliveryResult(false, error, ex.Retryable);
         }
         catch (OperationCanceledException)
         {

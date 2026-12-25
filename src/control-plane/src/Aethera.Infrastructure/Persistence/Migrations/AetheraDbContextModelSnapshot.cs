@@ -18,7 +18,7 @@ namespace Aethera.Infrastructure.Persistence.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -1541,6 +1541,29 @@ namespace Aethera.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("deleted_at");
 
+                    b.Property<string>("GitHubAccount")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("git_hub_account");
+
+                    b.Property<long?>("GitHubAppId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("git_hub_app_id");
+
+                    b.Property<string>("GitHubAppSlug")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("git_hub_app_slug");
+
+                    b.Property<long?>("GitHubInstallationId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("git_hub_installation_id");
+
+                    b.Property<string>("Host")
+                        .HasMaxLength(270)
+                        .HasColumnType("character varying(270)")
+                        .HasColumnName("host");
+
                     b.Property<string>("Kind")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -1586,18 +1609,28 @@ namespace Aethera.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("username");
 
+                    b.Property<Guid?>("WebhookSecretId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("webhook_secret_id");
+
                     b.HasKey("Id")
                         .HasName("pk_git_credentials");
 
                     b.HasIndex("SecretId")
                         .HasDatabaseName("ix_git_credentials_secret_id");
 
+                    b.HasIndex("WebhookSecretId")
+                        .HasDatabaseName("ix_git_credentials_webhook_secret_id");
+
                     b.HasIndex("OrganizationId", "Name")
                         .IsUnique()
                         .HasDatabaseName("ix_git_credentials_organization_id_name")
                         .HasFilter("deleted_at IS NULL");
 
-                    b.ToTable("git_credentials", (string)null);
+                    b.ToTable("git_credentials", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_git_credentials_github_app", "kind <> 'gitHubApp' OR (git_hub_app_id IS NOT NULL AND webhook_secret_id IS NOT NULL)");
+                        });
                 });
 
             modelBuilder.Entity("Aethera.Domain.GitSource", b =>
@@ -2279,6 +2312,11 @@ namespace Aethera.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("ChatId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("chat_id");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -2367,6 +2405,8 @@ namespace Aethera.Infrastructure.Persistence.Migrations
 
                     b.ToTable("notification_channels", null, t =>
                         {
+                            t.HasCheckConstraint("ck_notification_channels_chat", "(kind NOT IN ('discord', 'slack', 'telegram') OR webhook_secret_id IS NOT NULL) AND (kind <> 'telegram' OR chat_id IS NOT NULL)");
+
                             t.HasCheckConstraint("ck_notification_channels_webhook", "kind <> 'webhook' OR (webhook_url IS NOT NULL AND webhook_secret_id IS NOT NULL)");
                         });
                 });
@@ -3165,7 +3205,7 @@ namespace Aethera.Infrastructure.Persistence.Migrations
 
                     b.ToTable("secrets", null, t =>
                         {
-                            t.HasCheckConstraint("ck_secrets_purpose", "purpose IN ('user', 'registryCredential', 'sshCredential', 'gitCredential', 'serviceGenerated', 'backupCredential', 'notificationCredential', 'dnsCredential', 'basicAuth')");
+                            t.HasCheckConstraint("ck_secrets_purpose", "purpose IN ('user', 'registryCredential', 'sshCredential', 'gitCredential', 'serviceGenerated', 'backupCredential', 'notificationCredential', 'dnsCredential', 'basicAuth', 'webhookSecret')");
 
                             t.HasCheckConstraint("ck_secrets_single_scope", "num_nonnulls(project_id, environment_id, workload_id) <= 1");
                         });
@@ -3506,6 +3546,70 @@ namespace Aethera.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_servers_mesh_listen_port", "mesh_listen_port IS NULL OR mesh_listen_port BETWEEN 1 AND 65535");
 
                             t.HasCheckConstraint("ck_servers_ssh_port", "ssh_port BETWEEN 1 AND 65535");
+                        });
+                });
+
+            modelBuilder.Entity("Aethera.Domain.SharedVariable", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("EnvironmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("environment_id");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("key");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("project_id");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<Guid?>("SecretId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("secret_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<string>("Value")
+                        .HasColumnType("text")
+                        .HasColumnName("value");
+
+                    b.HasKey("Id")
+                        .HasName("pk_shared_variables");
+
+                    b.HasIndex("SecretId")
+                        .HasDatabaseName("ix_shared_variables_secret_id");
+
+                    b.HasIndex(new[] { "EnvironmentId", "Key" }, "ix_shared_variables_environment_key")
+                        .IsUnique()
+                        .HasDatabaseName("ix_shared_variables_environment_id_key")
+                        .HasFilter("environment_id IS NOT NULL");
+
+                    b.HasIndex(new[] { "ProjectId", "Key" }, "ix_shared_variables_project_key")
+                        .IsUnique()
+                        .HasDatabaseName("ix_shared_variables_project_id_key")
+                        .HasFilter("environment_id IS NULL");
+
+                    b.ToTable("shared_variables", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_shared_variables_value_or_secret", "num_nonnulls(value, secret_id) = 1");
                         });
                 });
 
@@ -3898,6 +4002,11 @@ namespace Aethera.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("BodyHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("body_hash");
+
                     b.Property<string>("CommitSha")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
@@ -3952,6 +4061,9 @@ namespace Aethera.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_webhook_deliveries");
+
+                    b.HasIndex("EndpointId", "BodyHash")
+                        .HasDatabaseName("ix_webhook_deliveries_endpoint_id_body_hash");
 
                     b.HasIndex("EndpointId", "DeliveryId")
                         .IsUnique()
@@ -4463,11 +4575,31 @@ namespace Aethera.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("build_server_id");
 
+                    b.Property<string>("HookService")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("hook_service");
+
+                    b.Property<string>("PostDeployCommand")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)")
+                        .HasColumnName("post_deploy_command");
+
+                    b.Property<string>("PreDeployCommand")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)")
+                        .HasColumnName("pre_deploy_command");
+
                     b.Property<string>("SourceKind")
                         .IsRequired()
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)")
                         .HasColumnName("source_kind");
+
+                    b.Property<string>("WatchPaths")
+                        .HasMaxLength(11000)
+                        .HasColumnType("character varying(11000)")
+                        .HasColumnName("watch_paths");
 
                     b.ComplexProperty(typeof(Dictionary<string, object>), "Previews", "Aethera.Domain.Application.Previews#PreviewConfig", b1 =>
                         {
@@ -4488,6 +4620,10 @@ namespace Aethera.Infrastructure.Persistence.Migrations
                             b1.Property<Guid?>("ServerId")
                                 .HasColumnType("uuid")
                                 .HasColumnName("preview_server_id");
+
+                            b1.Property<bool>("ShareProduction")
+                                .HasColumnType("boolean")
+                                .HasColumnName("preview_share_production");
                         });
 
                     b.HasIndex("BuildServerId")
@@ -4888,9 +5024,17 @@ namespace Aethera.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasConstraintName("fk_git_credentials_secrets_secret_id");
 
+                    b.HasOne("Aethera.Domain.Secret", "WebhookSecret")
+                        .WithMany()
+                        .HasForeignKey("WebhookSecretId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("fk_git_credentials_secrets_webhook_secret_id");
+
                     b.Navigation("Organization");
 
                     b.Navigation("Secret");
+
+                    b.Navigation("WebhookSecret");
                 });
 
             modelBuilder.Entity("Aethera.Domain.GitSource", b =>
@@ -5282,6 +5426,34 @@ namespace Aethera.Infrastructure.Persistence.Migrations
                     b.Navigation("Organization");
 
                     b.Navigation("SshCredentialSecret");
+                });
+
+            modelBuilder.Entity("Aethera.Domain.SharedVariable", b =>
+                {
+                    b.HasOne("Aethera.Domain.ProjectEnvironment", "Environment")
+                        .WithMany()
+                        .HasForeignKey("EnvironmentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasConstraintName("fk_shared_variables_environments_environment_id");
+
+                    b.HasOne("Aethera.Domain.Project", "Project")
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_shared_variables_projects_project_id");
+
+                    b.HasOne("Aethera.Domain.Secret", "Secret")
+                        .WithMany()
+                        .HasForeignKey("SecretId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("fk_shared_variables_secrets_secret_id");
+
+                    b.Navigation("Environment");
+
+                    b.Navigation("Project");
+
+                    b.Navigation("Secret");
                 });
 
             modelBuilder.Entity("Aethera.Domain.Team", b =>

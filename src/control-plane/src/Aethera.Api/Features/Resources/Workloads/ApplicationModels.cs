@@ -49,6 +49,23 @@ public sealed record BuildConfigRequest
     public string? TargetPlatform { get; init; }
 }
 
+public sealed record DeploySettingsRequest
+{
+    /// <summary>Run inside the version that is running now, before a new one replaces it.</summary>
+    public string? PreDeployCommand { get; init; }
+
+    /// <summary>Run inside the new version once it is healthy; a failure fails the deployment.</summary>
+    public string? PostDeployCommand { get; init; }
+
+    /// <summary>The compose service the commands run in (compose applications with several services).</summary>
+    public string? Service { get; init; }
+
+    /// <summary>A git push deploys only when a changed file matches one of these globs; empty = every push. Replaces the whole list.</summary>
+    public List<string>? WatchPaths { get; init; }
+}
+
+public sealed record DeploySettingsResponse(string? PreDeployCommand, string? PostDeployCommand, string? Service, IReadOnlyList<string> WatchPaths);
+
 public sealed record CreateApplicationRequest
 {
     public string? Name { get; init; }
@@ -76,6 +93,7 @@ public sealed record CreateApplicationRequest
     public ComposeSourceRequest? Compose { get; init; }
     public BuildConfigRequest? Build { get; init; }
     public RuntimeRequest? Runtime { get; init; }
+    public DeploySettingsRequest? Deploy { get; init; }
 
     /// <summary>
     /// Give the application an automatic domain (<c>&lt;slug&gt;-&lt;id&gt;.&lt;server wildcard domain or ip.sslip.io&gt;</c>, ADR 0011). Default true; send
@@ -99,6 +117,7 @@ public sealed record UpdateApplicationRequest
     [NotClearable] public ComposeSourceRequest? Compose { get; init; }
     public BuildConfigRequest? Build { get; init; }
     [NotClearable] public RuntimeRequest? Runtime { get; init; }
+    [NotClearable] public DeploySettingsRequest? Deploy { get; init; }
 
     /// <summary>
     /// Extra container labels (e.g. Traefik middlewares), merged over the generated ones. Replaces the whole map; null or <c>{}</c> clears it.
@@ -129,7 +148,7 @@ public sealed record ApplicationResponse(
     Guid Id, string Name, string Slug, string? Description, Guid ProjectId, Guid EnvironmentId, Guid ServerId, ApplicationSourceKind SourceKind,
     WorkloadStatusResponse State, GitSourceResponse? GitSource, ImageSourceResponse? Image, ComposeSourceResponse? Compose,
     BuildConfigResponse? Build, RuntimeResponse Runtime, System.Text.Json.Nodes.JsonObject CustomLabels, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
-    Guid? BuildServerId = null, IReadOnlyList<string>? Warnings = null);
+    DeploySettingsResponse Deploy, Guid? BuildServerId = null, IReadOnlyList<string>? Warnings = null);
 
 /// <summary>Lighter list shape (no build/runtime blobs).</summary>
 public sealed record ApplicationSummary(
@@ -253,6 +272,23 @@ public sealed class BuildConfigValidator : AbstractValidator<BuildConfigRequest>
     }
 }
 
+public sealed partial class DeploySettingsValidator : AbstractValidator<DeploySettingsRequest>
+{
+    [GeneratedRegex(@"\A[A-Za-z0-9][A-Za-z0-9_.\-]{0,127}\z")]
+    private static partial Regex ServicePattern();
+
+    public DeploySettingsValidator()
+    {
+        RuleFor(x => x.PreDeployCommand).MaximumLength(4000).Must(c => c?.Contains('\0') != true).WithErrorCode("pattern").WithMessage("Must not contain NUL.");
+        RuleFor(x => x.PostDeployCommand).MaximumLength(4000).Must(c => c?.Contains('\0') != true).WithErrorCode("pattern").WithMessage("Must not contain NUL.");
+        RuleFor(x => x.Service).Must(s => s is null or "" || ServicePattern().IsMatch(s)).WithErrorCode("pattern")
+            .WithMessage("Must be a compose service name.");
+        RuleFor(x => x.WatchPaths).Must(p => p is null || p.Count <= 50).WithErrorCode("too_long").WithMessage("At most 50 watch paths.")
+            .Must(p => p is null || p.All(x => x is { Length: <= 200 } && !x.Any(char.IsControl))).WithErrorCode("pattern")
+            .WithMessage("Each path is one glob of at most 200 characters.");
+    }
+}
+
 public sealed class CreateApplicationValidator : AbstractValidator<CreateApplicationRequest>
 {
     public CreateApplicationValidator()
@@ -269,6 +305,7 @@ public sealed class CreateApplicationValidator : AbstractValidator<CreateApplica
         RuleFor(x => x.Compose).SetValidator(new ComposeSourceValidator()!);
         RuleFor(x => x.Build).SetValidator(new BuildConfigValidator()!);
         RuleFor(x => x.Runtime).SetValidator(new RuntimeRequestValidator()!);
+        RuleFor(x => x.Deploy).SetValidator(new DeploySettingsValidator()!);
 
         // Per source kind: which configuration is required, and which does not apply.
         When(x => EnumText.Parse<ApplicationSourceKind>(x.SourceKind) is not null, () =>
@@ -297,6 +334,8 @@ public sealed class CreateApplicationValidator : AbstractValidator<CreateApplica
                 if (kind != ApplicationSourceKind.Compose && x.Compose is not null) NotApplicable("Compose");
                 if (!ApplicationRules.UsesBuild(kind) && x.Build is not null) NotApplicable("Build");
                 if (!ApplicationRules.UsesBuild(kind) && x.BuildServerId is not null) NotApplicable("BuildServerId");
+                if (!ApplicationRules.UsesGit(kind) && x.Deploy?.WatchPaths is { Count: > 0 }) NotApplicable("Deploy.WatchPaths");
+                if (kind != ApplicationSourceKind.Compose && !string.IsNullOrEmpty(x.Deploy?.Service)) NotApplicable("Deploy.Service");
 
                 if (x.Build?.Engine is { } engine && ApplicationRules.EngineOf(kind) is { } implied && engine != implied)
                     Fail("Build.Engine", $"Source kind '{x.SourceKind}' builds with '{implied}'.", ResourceProblemCodes.Mismatch);
@@ -316,6 +355,7 @@ public sealed class UpdateApplicationValidator : AbstractValidator<UpdateApplica
         RuleFor(x => x.Compose).SetValidator(new ComposeSourceValidator()!);
         RuleFor(x => x.Build).SetValidator(new BuildConfigValidator()!);
         RuleFor(x => x.Runtime).SetValidator(new RuntimeRequestValidator()!);
+        RuleFor(x => x.Deploy).SetValidator(new DeploySettingsValidator()!);
         RuleFor(x => x.CustomLabels).Custom((labels, context) =>
         {
             if (labels is null) return;

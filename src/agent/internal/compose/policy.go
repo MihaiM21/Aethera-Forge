@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/mihaim21/aethera-forge/agent/internal/policy"
 )
 
 // dangerousCaps are capabilities that give a container control over the host kernel, its clock, its devices or other
@@ -273,6 +275,12 @@ type ResolvedPolicy struct {
 	// ExternalNetworks are the networks the Aethera override file declares as external (compose key -> docker name): the
 	// proxy network and the environment network. No other external network or volume is allowed.
 	ExternalNetworks map[string]string
+	// OverrideLabels are the labels the Aethera override file sets, per service. The override wins over the project's files,
+	// so only these may be routing or aethera.* labels.
+	OverrideLabels map[string]map[string]string
+	// FromRepository marks a compose file the control plane never saw (checked out of git), so no role check covered it:
+	// privileged and control plane ports cannot be published from it.
+	FromRepository bool
 }
 
 // resolvedConfig is the part of `docker compose config --format json` the policy reads.
@@ -339,6 +347,26 @@ func CheckResolved(c *resolvedConfig, pol ResolvedPolicy) []string {
 		fail := func(format string, a ...any) { add("service %q: "+format, append([]any{name}, a...)...) }
 		if truthy(svc["privileged"]) {
 			fail("privileged containers are not allowed")
+		}
+		for k, v := range labelMap(svc["labels"]) {
+			if _, own := pol.OverrideLabels[name][k]; !own && managedLabel(k, v) {
+				fail("label %s is managed by Aethera: remove it (to route traffic, give the service a domain)", k)
+			}
+		}
+		switch f := svc["label_file"].(type) {
+		case string:
+			local(fmt.Sprintf("service %q: label_file", name), f)
+		case []any:
+			for _, e := range f {
+				local(fmt.Sprintf("service %q: label_file", name), fmt.Sprint(e))
+			}
+		}
+		if b, ok := svc["build"].(map[string]any); ok {
+			for k, v := range labelMap(b["labels"]) {
+				if managedLabel(k, v) {
+					fail("build label %s is managed by Aethera: remove it", k)
+				}
+			}
 		}
 		if truthy(svc["use_api_socket"]) {
 			fail("use_api_socket would hand the docker socket to the container")
@@ -414,8 +442,15 @@ func CheckResolved(c *resolvedConfig, pol ResolvedPolicy) []string {
 		}
 		if ports, ok := svc["ports"].([]any); ok {
 			for _, e := range ports {
-				if hp := publishedPort(e); hp == 80 || hp == 443 {
-					fail("host port %d belongs to the reverse proxy: remove the port mapping and give the service a domain instead", hp)
+				first, last := publishedPorts(e)
+				switch {
+				case first == 0:
+				case inRange(80, first, last) || inRange(443, first, last):
+					fail("host ports 80 and 443 belong to the reverse proxy: remove the port mapping and give the service a domain instead")
+				case pol.FromRepository && first < 1024:
+					fail("host port %d is privileged: a compose file from a repository cannot publish it (use an inline compose file, as an administrator)", first)
+				case pol.FromRepository && (inRange(2375, first, last) || inRange(2376, first, last) || inRange(5080, first, last) || inRange(9443, first, last)):
+					fail("a host port in %d-%d is reserved by Aethera or Docker", first, last)
 				}
 			}
 		}
@@ -443,6 +478,9 @@ func CheckResolved(c *resolvedConfig, pol ResolvedPolicy) []string {
 				add("network %q: external networks are not allowed", name)
 			}
 		}
+		if !truthy(n["external"]) && reservedName(dockerName) {
+			add("network %q: network names starting with aethera_ or aethera- are reserved", name)
+		}
 		if d, _ := n["driver"].(string); d == "host" || d == "none" {
 			add("network %q: driver %s is not allowed", name, d)
 		}
@@ -456,7 +494,7 @@ func CheckResolved(c *resolvedConfig, pol ResolvedPolicy) []string {
 		if truthy(v["external"]) {
 			add("volume %q: external volumes are not allowed", name)
 		}
-		if strings.HasPrefix(dockerName, "aethera_") || strings.HasPrefix(dockerName, "aethera-") {
+		if reservedName(dockerName) {
 			add("volume %q: volume names starting with aethera_ or aethera- are reserved", name)
 		}
 		// A "named" volume can be a bind mount in disguise: driver local with o=bind and a device path.
@@ -483,24 +521,38 @@ func CheckResolved(c *resolvedConfig, pol ResolvedPolicy) []string {
 	return out
 }
 
-// publishedPort is the host port of one resolved `ports:` entry (long form, published as a string or a number); 0 when
-// the entry publishes none or a range.
-func publishedPort(e any) int {
+// publishedPorts is the host port range of one resolved `ports:` entry (long form, published as a number, a string or a
+// "first-last" range); 0, 0 when the entry publishes none.
+func publishedPorts(e any) (first, last int) {
 	m, ok := e.(map[string]any)
 	if !ok {
-		return 0
+		return 0, 0
 	}
 	switch t := m["published"].(type) {
 	case string:
-		n, err := strconv.Atoi(strings.TrimSpace(t))
+		from, to, isRange := strings.Cut(strings.TrimSpace(t), "-")
+		first, err := strconv.Atoi(from)
 		if err != nil {
-			return 0
+			return 0, 0
 		}
-		return n
+		last = first
+		if isRange {
+			if n, err := strconv.Atoi(to); err == nil {
+				last = n
+			}
+		}
+		return first, last
 	case float64:
-		return int(t)
+		return int(t), int(t)
 	}
-	return 0
+	return 0, 0
+}
+
+func inRange(port, first, last int) bool { return port >= first && port <= last }
+
+// reservedName is a volume or network name in Aethera's own namespace.
+func reservedName(name string) bool {
+	return strings.HasPrefix(name, "aethera_") || strings.HasPrefix(name, "aethera-")
 }
 
 // checkBuild vets one service's build section as docker compose resolved it (context absolute).
@@ -616,6 +668,47 @@ func displayPath(root, p string) string {
 		return rel
 	}
 	return p
+}
+
+// managedLabel is a label only Aethera sets on a container: it steers the proxy, or says which workload a container is.
+func managedLabel(key, value string) bool {
+	return policy.RoutingLabel(key, value) || strings.HasPrefix(strings.ToLower(key), "aethera.")
+}
+
+// labelMap reads the two spellings of labels: a mapping, or a list of key=value.
+func labelMap(v any) map[string]string {
+	out := map[string]string{}
+	switch t := v.(type) {
+	case map[string]any:
+		for k, x := range t {
+			if x == nil {
+				out[k] = ""
+			} else {
+				out[k] = fmt.Sprint(x)
+			}
+		}
+	case []any:
+		for _, e := range t {
+			k, x, _ := strings.Cut(fmt.Sprint(e), "=")
+			out[k] = x
+		}
+	}
+	return out
+}
+
+// overrideLabels reads the labels the Aethera override sets: service -> key -> value.
+func overrideLabels(override string) map[string]map[string]string {
+	out := map[string]map[string]string{}
+	var doc struct {
+		Services map[string]map[string]any `yaml:"services"`
+	}
+	if strings.TrimSpace(override) == "" || yaml.Unmarshal([]byte(override), &doc) != nil {
+		return out
+	}
+	for name, svc := range doc.Services {
+		out[name] = labelMap(svc["labels"])
+	}
+	return out
 }
 
 // overrideNetworks reads the networks the Aethera override declares as external: compose key -> docker network name.

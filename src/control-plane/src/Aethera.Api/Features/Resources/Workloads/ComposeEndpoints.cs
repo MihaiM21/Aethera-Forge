@@ -52,10 +52,10 @@ internal static class ComposeEndpoints
             {
                 var c = await db.GitCredentials.AsNoTracking().Include(x => x.Secret).FirstOrDefaultAsync(x => x.Id == cid && x.OrganizationId == org, ct)
                         ?? throw new ApiProblemException(ApiProblems.NotFound("git_credential", cid));
+                if (GitCredentialHost.Refusal(c.Host, c.Kind, git.RepositoryUrl) is { } refusal)
+                    throw new ApiProblemException(new ApiProblem(StatusCodes.Status422UnprocessableEntity, "git_credential.host_mismatch", refusal));
                 var (_, value) = await vault.RevealAsync(c.Secret, null, ct);
-                credential = c.Kind == GitCredentialKind.DeployKey
-                    ? new GitCredentialSpec(c.Id.ToString(), SshPrivateKey: new SecretValue(value))
-                    : new GitCredentialSpec(c.Id.ToString(), c.Username, new SecretValue(value));
+                credential = GitCredentialSpec.For(c, value);
             }
 
             project = new ComposeProjectSpec(name, "")

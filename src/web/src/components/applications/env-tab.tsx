@@ -12,7 +12,9 @@ import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { toast } from "@/components/ui/sonner";
 import { Textarea } from "@/components/ui/textarea";
+import { ApiError } from "@/lib/api";
 import { resourcesApi, type ResourcesApi } from "@/lib/resources/api";
 import type { EnvVar } from "@/lib/resources/types";
 import { parseDotenv } from "@/lib/resources/wizard";
@@ -75,7 +77,7 @@ function EnvDialog({
           </Field>
           <div className="flex flex-wrap gap-4 text-sm">
             <label className="flex items-center gap-2">
-              <input type="checkbox" checked={secret} disabled={Boolean(existing)} onChange={(e) => setSecret(e.target.checked)} /> Secret (encrypted, masked)
+              <input type="checkbox" checked={secret} disabled={existing?.isSecret ?? false} onChange={(e) => setSecret(e.target.checked)} /> Secret (encrypted, masked)
             </label>
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={build} onChange={(e) => setBuild(e.target.checked)} /> Build time
@@ -104,10 +106,19 @@ function EnvDialog({
   );
 }
 
-function ImportDialog({ open, onOpenChange, onImport }: { open: boolean; onOpenChange: (o: boolean) => void; onImport: (text: string) => Promise<boolean> }) {
+/** Names that usually hold a credential: preselected as secrets, the user decides. */
+const SENSITIVE_NAME = /PASS|PWD|SECRET|TOKEN|PRIVATE|CREDENTIAL|DSN|DATABASE_URL|REDIS_URL|MONGO(DB)?_URI|CONNECTION|(^|_)KEY($|_)|APIKEY/i;
+
+type ImportOptions = { overwrite: boolean; secretKeys: string[] };
+
+function ImportDialog({ open, onOpenChange, onImport }: { open: boolean; onOpenChange: (o: boolean) => void; onImport: (text: string, options: ImportOptions) => Promise<boolean> }) {
   const [text, setText] = React.useState("");
+  const [overwrite, setOverwrite] = React.useState(true);
+  const [choices, setChoices] = React.useState<Record<string, boolean>>({});
   const act = useAction();
-  const count = parseDotenv(text).length;
+  const names = [...new Set(parseDotenv(text).map((v) => v.key))];
+  const count = names.length;
+  const isSecret = (name: string) => choices[name] ?? SENSITIVE_NAME.test(name);
   return (
     <Dialog open={open} onOpenChange={(o) => !act.pending && onOpenChange(o)}>
       <DialogContent>
@@ -115,7 +126,7 @@ function ImportDialog({ open, onOpenChange, onImport }: { open: boolean; onOpenC
           className="grid gap-4"
           onSubmit={async (e) => {
             e.preventDefault();
-            if (await act.run(() => onImport(text))) {
+            if (await act.run(() => onImport(text, { overwrite, secretKeys: names.filter(isSecret) }))) {
               setText("");
               onOpenChange(false);
             }
@@ -123,11 +134,27 @@ function ImportDialog({ open, onOpenChange, onImport }: { open: boolean; onOpenC
         >
           <DialogHeader>
             <DialogTitle>Import a .env file</DialogTitle>
-            <DialogDescription>Existing names are updated, new ones are added. Imported values are plain variables; mark sensitive ones as secrets afterwards.</DialogDescription>
+            <DialogDescription>Names marked as secret are stored encrypted and masked. Existing secrets are never replaced by an import.</DialogDescription>
           </DialogHeader>
           <Field label=".env contents" hint={`${count} variable${count === 1 ? "" : "s"} found`}>
             {(c) => <Textarea {...c} rows={8} className="font-mono text-xs" value={text} onChange={(e) => setText(e.target.value)} placeholder={"KEY=value\nOTHER=value"} />}
           </Field>
+          {count > 0 && (
+            <fieldset className="border border-border">
+              <legend className="px-1 font-mono text-2xs uppercase text-muted-foreground">Store as secret</legend>
+              <div className="grid max-h-40 gap-1.5 overflow-y-auto px-2 py-2 text-xs">
+                {names.map((name) => (
+                  <label key={name} className="flex min-w-0 items-center gap-2 font-mono">
+                    <input type="checkbox" checked={isSecret(name)} onChange={(e) => setChoices((c) => ({ ...c, [name]: e.target.checked }))} />
+                    <span className="truncate">{name}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={overwrite} onChange={(e) => setOverwrite(e.target.checked)} /> Replace the values of existing names
+          </label>
           <FormError message={act.error} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
@@ -201,6 +228,18 @@ export function EnvTab({ kind, id, slug, api = resourcesApi }: { kind: WorkloadK
   const act = useAction();
   const askRedeploy = useRedeployPrompt();
 
+  /** A deleted variable leaves its secret behind: number the name instead of failing. */
+  async function createSecret(v: EnvForm) {
+    const base = `${slug}_${v.key}${v.preview ? "_preview" : ""}`;
+    for (let i = 1; ; i++) {
+      try {
+        return await api.secrets.create({ name: i === 1 ? base : `${base}_${i}`, value: v.value, workloadId: id });
+      } catch (e) {
+        if (i >= 20 || !(e instanceof ApiError) || e.code !== "secret.already_exists") throw e;
+      }
+    }
+  }
+
   async function save(v: EnvForm): Promise<boolean> {
     const edited = editing && editing !== "new" ? editing : null;
     if (editing && editing !== "new") {
@@ -208,10 +247,11 @@ export function EnvTab({ kind, id, slug, api = resourcesApi }: { kind: WorkloadK
       if (kind === "applications") body.isPreview = v.preview;
       if (editing.isSecret) {
         if (v.value && editing.secretId) await api.secrets.rotate(editing.secretId, v.value);
-      } else body.value = v.value;
+      } else if (v.secret) body.secretId = (await createSecret(v)).id;
+      else body.value = v.value;
       await api.envVars.update(kind, id, editing.id, body);
     } else if (v.secret) {
-      const secret = await api.secrets.create({ name: `${slug}_${v.key}${v.preview ? "_preview" : ""}`, value: v.value, workloadId: id });
+      const secret = await createSecret(v);
       await api.envVars.create(kind, id, { key: v.key, secretId: secret.id, isBuildTime: v.build, isRuntime: v.runtime, isPreview: v.preview || undefined });
     } else {
       await api.envVars.create(kind, id, { key: v.key, value: v.value, isBuildTime: v.build, isRuntime: v.runtime, isPreview: v.preview || undefined });
@@ -240,7 +280,16 @@ export function EnvTab({ kind, id, slug, api = resourcesApi }: { kind: WorkloadK
       >
         Environment variables
       </SectionTitle>
-      <p className="text-xs text-muted-foreground">Changes apply on the next deployment.</p>
+      <p className="text-xs text-muted-foreground">
+        Changes apply on the next deployment.
+        {kind === "applications" && (
+          <>
+            {" "}
+            A value may refer to a shared variable of the project or environment: <code className="font-mono">{"{{project.NAME}}"}</code>,{" "}
+            <code className="font-mono">{"{{environment.NAME}}"}</code>.
+          </>
+        )}
+      </p>
       <FormError message={act.error} />
       {list.error && !list.data && <ErrorPanel error={list.error} onRetry={() => void list.refresh()} title="Could not load variables" />}
       {list.loading && <Skeleton className="h-24 w-full" />}
@@ -312,8 +361,9 @@ export function EnvTab({ kind, id, slug, api = resourcesApi }: { kind: WorkloadK
         <ImportDialog
           open
           onOpenChange={(o) => !o && setImporting(false)}
-          onImport={async (text) => {
-            await api.envVars.importDotenv(kind, id, text);
+          onImport={async (text, options) => {
+            const result = await api.envVars.importDotenv(kind, id, text, options);
+            toast.success(`${result.created?.length ?? 0} added, ${result.updated?.length ?? 0} updated, ${result.skipped?.length ?? 0} skipped`);
             await list.refresh();
             askRedeploy("Variables imported");
             return true;

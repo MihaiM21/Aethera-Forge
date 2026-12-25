@@ -35,7 +35,7 @@ func (h *handler) Hello(attempt uint32) *agentv1.Hello {
 		ServerId:           id.ServerID,
 		AgentVersion:       a.o.Version,
 		ProtocolVersion:    enroll.ProtocolVersion,
-		Capabilities:       a.disp.Capabilities(),
+		Capabilities:       a.capabilities(),
 		Os:                 runtime.GOOS,
 		Architecture:       runtime.GOARCH,
 		BootId:             metrics.BootID(),
@@ -132,6 +132,22 @@ func (h *handler) OnControl(s *transport.Session, msg *agentv1.ControlMessage) {
 		a.disp.Cancel(p.CancelCommand)
 	case *agentv1.ControlMessage_LogFlowControl:
 		a.logs.FlowControl(p.LogFlowControl)
+	case *agentv1.ControlMessage_TerminalOpen:
+		if a.o.Config.DisableTerminal {
+			a.client.SendData(&agentv1.AgentMessage{Payload: &agentv1.AgentMessage_TerminalExit{TerminalExit: &agentv1.TerminalExit{
+				SessionId: p.TerminalOpen.GetSessionId(), ExitCode: -1, Error: "Terminals are disabled on this server.",
+			}}})
+			return
+		}
+		a.terminals.Open(a.baseCtx, p.TerminalOpen)
+	case *agentv1.ControlMessage_TerminalInput:
+		a.terminals.Input(p.TerminalInput)
+	case *agentv1.ControlMessage_TerminalResize:
+		a.terminals.Resize(p.TerminalResize)
+	case *agentv1.ControlMessage_TerminalAck:
+		a.terminals.Ack(p.TerminalAck)
+	case *agentv1.ControlMessage_TerminalClose:
+		a.terminals.Close(p.TerminalClose.GetSessionId())
 	case *agentv1.ControlMessage_CertRotation:
 		a.log.Info("control plane asked for certificate rotation", "reason", p.CertRotation.GetReason())
 		go a.renew(a.baseCtx, "rotation hint")
@@ -140,7 +156,11 @@ func (h *handler) OnControl(s *transport.Session, msg *agentv1.ControlMessage) {
 	}
 }
 
-func (h *handler) OnSessionEnd(*transport.Session) { h.a.logs.SessionEnded() }
+// Terminals belong to the stream that opened them: without it nobody is watching.
+func (h *handler) OnSessionEnd(*transport.Session) {
+	h.a.logs.SessionEnded()
+	h.a.terminals.CloseAll()
+}
 
 func (h *handler) OnUpgradeRequired(d *agentv1.Disconnect) {
 	h.a.log.Warn("control plane requires a newer agent; waiting for a self-update command", "message", d.GetMessage())

@@ -22,6 +22,7 @@ vi.mock("@/components/shell/detail-link", () => ({
 const settings = (over: Partial<PreviewSettings> = {}): PreviewSettings => ({
   enabled: true,
   allowForks: false,
+  shareProduction: false,
   serverId: null,
   maxActive: null,
   defaultMaxActive: 10,
@@ -132,8 +133,9 @@ describe("PreviewsTab", () => {
   it("warns about forks and lets only administrators turn them on", async () => {
     setup();
     expect(await screen.findByText(/Dangerous: anyone who can open a pull request/)).toBeInTheDocument();
-    expect(screen.getByText(/Only an administrator can turn this on/)).toBeInTheDocument();
+    expect(screen.getAllByText(/Only an administrator can turn this on/)).toHaveLength(2);
     expect(screen.getByRole("switch", { name: "Previews of pull requests from forks" })).toBeDisabled();
+    expect(screen.getByRole("switch", { name: "Share production secrets and networks with previews" })).toBeDisabled();
   });
 
   it("saves the settings, with the server and the limit", async () => {
@@ -144,6 +146,6 @@ describe("PreviewsTab", () => {
     await user.selectOptions(await screen.findByRole("combobox", { name: /Server/ }), "srv-2");
     await user.type(screen.getByLabelText(/Previews at once/), "3");
     await user.click(screen.getByRole("button", { name: "Save changes" }));
-    await waitFor(() => expect(calls.putSettings).toHaveBeenCalledWith("app-1", { enabled: true, allowForks: true, serverId: "srv-2", maxActive: 3 }));
+    await waitFor(() => expect(calls.putSettings).toHaveBeenCalledWith("app-1", { enabled: true, allowForks: true, shareProduction: false, serverId: "srv-2", maxActive: 3 }));
   });
 });

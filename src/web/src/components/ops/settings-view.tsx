@@ -14,6 +14,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { SystemTab } from "./system-tab";
+import { CoolifyImportTab } from "./coolify-import";
+import { ConnectGitHubDialog, GitHubAppStatus, isGitHubReturn, useGitHubReturn } from "./github-app";
 import { BackupsSettingsTab } from "@/components/backups/backups-settings-tab";
 import { DnsProvidersSettingsTab } from "@/components/dns/dns-providers-settings-tab";
 import { NotificationsSettingsTab } from "@/components/notifications/notifications-settings-tab";
@@ -46,6 +48,7 @@ function AccountTab({ api, auth }: { api: ResourcesApi; auth: AuthApi }) {
   const [current, setCurrent] = React.useState("");
   const [next, setNext] = React.useState("");
   const [again, setAgain] = React.useState("");
+  const [revokeTokens, setRevokeTokens] = React.useState(false);
   const act = useAction();
   const mismatch = again !== "" && next !== again;
   return (
@@ -58,7 +61,7 @@ function AccountTab({ api, auth }: { api: ResourcesApi; auth: AuthApi }) {
         className="grid gap-4"
         onSubmit={async (e) => {
           e.preventDefault();
-          if (await act.runOk(() => api.account.changePassword(current, next), "Password changed")) {
+          if (await act.runOk(() => api.account.changePassword(current, next, revokeTokens), "Password changed")) {
             setCurrent("");
             setNext("");
             setAgain("");
@@ -71,6 +74,9 @@ function AccountTab({ api, auth }: { api: ResourcesApi; auth: AuthApi }) {
         <Field label="Repeat the new password" error={mismatch ? "The passwords do not match." : null}>
           {(c) => <Input {...c} type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} required />}
         </Field>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={revokeTokens} onChange={(e) => setRevokeTokens(e.target.checked)} /> Also revoke my API tokens (if the password may have leaked)
+        </label>
         <FormError message={act.error} />
         <div>
           <SaveButton pending={act.pending} disabled={!current || !next || mismatch || !again}>
@@ -344,7 +350,9 @@ function TokensTab({ api, admin }: { api: ResourcesApi; admin: boolean }) {
 function NewGitCredentialDialog({ api, onClose, onCreated }: { api: ResourcesApi; onClose: () => void; onCreated: () => void }) {
   const [name, setName] = React.useState("");
   const [kind, setKind] = React.useState<"token" | "deployKey" | "basicAuth">("token");
-  const [provider, setProvider] = React.useState("generic");
+  const [provider, setProvider] = React.useState("gitHub");
+  const [host, setHost] = React.useState("");
+  const defaultHost = provider === "gitHub" ? "github.com" : provider === "gitLab" ? "gitlab.com" : "";
   const [username, setUsername] = React.useState("");
   const [value, setValue] = React.useState("");
   const act = useAction();
@@ -355,7 +363,7 @@ function NewGitCredentialDialog({ api, onClose, onCreated }: { api: ResourcesApi
           className="grid gap-4"
           onSubmit={async (e) => {
             e.preventDefault();
-            if (await act.runOk(() => api.gitCredentials.create({ name: name.trim(), kind, provider, username: username.trim() || undefined, value }), "Credential added")) {
+            if (await act.runOk(() => api.gitCredentials.create({ name: name.trim(), kind, provider, host: host.trim() || undefined, username: username.trim() || undefined, value }), "Credential added")) {
               onCreated();
               onClose();
             }
@@ -386,6 +394,9 @@ function NewGitCredentialDialog({ api, onClose, onCreated }: { api: ResourcesApi
               )}
             </Field>
           </div>
+          <Field label="Host" hint="The only server this credential is ever sent to." error={fieldError(act.fields, "host")}>
+            {(c) => <Input {...c} className="font-mono" value={host} placeholder={defaultHost || "git.example.com"} required={!defaultHost} onChange={(e) => setHost(e.target.value)} />}
+          </Field>
           {kind !== "deployKey" && <Field label="Username" hint="Tokens: often x-access-token, oauth2 or your username.">{(c) => <Input {...c} className="font-mono" value={username} onChange={(e) => setUsername(e.target.value)} />}</Field>}
           <Field label={kind === "deployKey" ? "Private key" : "Token or password"} error={fieldError(act.fields, "value")}>
             {(c) => <Textarea {...c} rows={kind === "deployKey" ? 6 : 2} className="font-mono text-xs" autoComplete="off" value={value} onChange={(e) => setValue(e.target.value)} required />}
@@ -395,7 +406,7 @@ function NewGitCredentialDialog({ api, onClose, onCreated }: { api: ResourcesApi
             <Button type="button" variant="outline" onClick={onClose} disabled={act.pending}>
               Cancel
             </Button>
-            <SaveButton pending={act.pending} disabled={!name.trim() || !value}>
+            <SaveButton pending={act.pending} disabled={!name.trim() || !value || (!defaultHost && !host.trim())}>
               Add credential
             </SaveButton>
           </DialogFooter>
@@ -408,14 +419,26 @@ function NewGitCredentialDialog({ api, onClose, onCreated }: { api: ResourcesApi
 function GitTab({ api }: { api: ResourcesApi }) {
   const list = usePolled((signal) => api.gitCredentials.list({ signal }), "git-credentials", { intervalMs: null });
   const [adding, setAdding] = React.useState(false);
+  const [connecting, setConnecting] = React.useState(false);
   const act = useAction();
+  const returnError = useGitHubReturn(api, () => void list.refresh());
   const rows: GitCredential[] = list.data?.items ?? [];
   return (
     <div className="flex flex-col gap-4">
-      <SectionTitle index="01" actions={<Button size="sm" onClick={() => setAdding(true)}><PlusIcon aria-hidden="true" /> Add credential</Button>}>
+      <SectionTitle
+        index="01"
+        actions={
+          <>
+            <Button size="sm" variant="outline" onClick={() => setConnecting(true)}>
+              Connect GitHub
+            </Button>
+            <Button size="sm" onClick={() => setAdding(true)}><PlusIcon aria-hidden="true" /> Add credential</Button>
+          </>
+        }
+      >
         Git credentials
       </SectionTitle>
-      <FormError message={act.error} />
+      <FormError message={act.error ?? returnError} />
       {list.error && !list.data && <ErrorPanel error={list.error} onRetry={() => void list.refresh()} title="Could not load credentials" />}
       {list.data && rows.length === 0 && <p className="border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">No credentials. Public repositories need none.</p>}
       <ul className="border border-border bg-card">
@@ -423,8 +446,21 @@ function GitTab({ api }: { api: ResourcesApi }) {
           <li key={g.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3 last:border-b-0">
             <div>
               <p className="font-medium">{g.name}</p>
-              <p className="font-mono text-2xs text-muted-foreground">{g.kind} · {g.provider}{g.username ? ` · ${g.username}` : ""}</p>
+              <p className="font-mono text-2xs text-muted-foreground">{g.kind} · {g.provider}{g.username ? ` · ${g.username}` : ""} · {g.host ?? "no host: not usable"}</p>
+              <GitHubAppStatus credential={g} api={api} onChanged={() => void list.refresh()} />
             </div>
+            <div className="ml-auto flex items-center gap-2">
+            {!g.gitHubApp && <Button
+              size="sm"
+              variant="outline"
+              onClick={async () => {
+                const host = window.prompt(`The server ${g.name} belongs to (such as github.com)`, g.host ?? "");
+                if (!host?.trim()) return;
+                if (await act.runOk(() => api.gitCredentials.setHost(g.id, host.trim()), "Host saved")) await list.refresh();
+              }}
+            >
+              {g.host ? "Change host" : "Set host"}
+            </Button>}
             <Button
               size="icon-sm"
               variant="ghost"
@@ -437,10 +473,12 @@ function GitTab({ api }: { api: ResourcesApi }) {
             >
               <Trash2Icon aria-hidden="true" />
             </Button>
+            </div>
           </li>
         ))}
       </ul>
       {adding && <NewGitCredentialDialog api={api} onClose={() => setAdding(false)} onCreated={() => void list.refresh()} />}
+      {connecting && <ConnectGitHubDialog api={api} onClose={() => setConnecting(false)} />}
     </div>
   );
 }
@@ -552,7 +590,7 @@ function AuditTab({ api }: { api: ResourcesApi }) {
 
 // ------------------------------------------------------------------------------------------------ Page
 
-export const SETTINGS_TABS = ["account", "members", "tokens", "git", "notifications", "backups", "dns", "network", "audit", "system"] as const;
+export const SETTINGS_TABS = ["account", "members", "tokens", "git", "notifications", "backups", "dns", "network", "audit", "import", "system"] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 
 export function settingsTabFromHash(hash: string, admin: boolean): SettingsTab {
@@ -567,7 +605,8 @@ export function SettingsView({ api = resourcesApi, auth = authApi }: { api?: Res
   const admin = isAdminRole(me?.role);
   const [tab, setTab] = React.useState<SettingsTab>("account");
   React.useEffect(() => {
-    const apply = () => setTab(settingsTabFromHash(window.location.hash, admin));
+    // GitHub sends the browser back to /settings with a query and no hash.
+    const apply = () => setTab(settingsTabFromHash(isGitHubReturn(window.location.search) ? "git" : window.location.hash, admin));
     apply();
     window.addEventListener("hashchange", apply);
     return () => window.removeEventListener("hashchange", apply);
@@ -600,6 +639,7 @@ export function SettingsView({ api = resourcesApi, auth = authApi }: { api?: Res
           {admin && <TabsTrigger value="dns">DNS</TabsTrigger>}
           {admin && <TabsTrigger value="network">Network</TabsTrigger>}
           {admin && <TabsTrigger value="audit">Audit log</TabsTrigger>}
+          {admin && <TabsTrigger value="import">Import</TabsTrigger>}
           {admin && <TabsTrigger value="system">System</TabsTrigger>}
         </TabsList>
         <TabsContent value="account">
@@ -613,6 +653,7 @@ export function SettingsView({ api = resourcesApi, auth = authApi }: { api?: Res
         {admin && <TabsContent value="dns">{tab === "dns" && <DnsProvidersSettingsTab />}</TabsContent>}
         {admin && <TabsContent value="network">{tab === "network" && <MeshSettingsTab />}</TabsContent>}
         {admin && <TabsContent value="audit">{tab === "audit" && <AuditTab api={api} />}</TabsContent>}
+        {admin && <TabsContent value="import">{tab === "import" && <CoolifyImportTab />}</TabsContent>}
         {admin && <TabsContent value="system">{tab === "system" && <SystemTab api={api} />}</TabsContent>}
       </Tabs>
     </div>
