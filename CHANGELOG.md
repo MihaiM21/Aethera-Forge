@@ -4,7 +4,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
-Database migrations `AddGitCredentialHost`, `AddPreviewIsolationAndWebhookReplay`, `AddDeployHooksAndWatchPaths`, `AddSharedVariables`, `AddChatNotificationChannels` and `AddGitHubApps`. Update the control plane and the agents together.
+## [0.4.0] - 2026-12-26
+
+Update with *Update to 0.4.0* in Settings or `aethera update`. Database migrations `AddGitCredentialHost`, `AddPreviewIsolationAndWebhookReplay`, `AddDeployHooksAndWatchPaths`, `AddSharedVariables`, `AddChatNotificationChannels` and `AddGitHubApps`. Update the control plane and the agents together.
 
 ### Added
 - **Import from Coolify** (Settings > Import, administrators): a preview that changes nothing, then creation of the chosen applications with their projects, environments, settings and variables. Nothing is deployed and automatic deploys stay off. Services, databases and volumes are not imported ([migration guide](docs/migration-from-coolify.md)).
