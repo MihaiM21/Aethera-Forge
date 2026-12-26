@@ -1,6 +1,8 @@
-# 0015. GitHub App integration
+# ADR 0015: GitHub App integration
 
-Status: accepted
+- Status: accepted
+- Date: 2026-12-24
+- Scope: connecting GitHub through an app created from Aethera: the manifest flow, one-repository tokens, one webhook for all repositories
 
 ## Context
 

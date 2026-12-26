@@ -23,9 +23,11 @@ Only pull requests whose **target branch is the application's branch** get a pre
 
 ## Pull requests from forks
 
-> **Off by default, and for a reason.** A pull request from a fork brings code written by someone else. A preview builds and runs it **with the application's environment variables and secrets**, on your server. If previews of forks are on, anyone who can open a pull request on the repository can read those secrets with a one-line change to the build. Turn it on only for repositories where every contributor is someone you trust, and give the application preview-only variables (below) with harmless values.
+> **Off by default, and for a reason.** A pull request from a fork brings code written by someone else. A preview builds and runs it on your server with the application's **plain and preview-only variables**. Turn it on only for repositories whose contributors you trust, and keep nothing sensitive in plain variables. A fork never gets the application's secrets or networks.
 
 "Also deploy pull requests from forks" on the Previews tab is **administrator only**. Without it a fork's pull request is recorded as `Ignored` ("the pull request comes from a fork"). A fork is a pull request whose head repository is not the base repository. Even with forks allowed, a fork on another git host than the application's repository is ignored, so the application's git credential is never sent elsewhere.
+
+**A preview is isolated from production by default.** It gets the plain and preview-only variables, **not the application's secrets**, does **not join its networks** (so it cannot reach the environment's databases and services) and does not run the deploy commands. An administrator can turn on *Give previews the application's secrets and networks* for pull requests from the repository's own branches; it never applies to forks.
 
 Other defaults that keep a preview away from production, whoever wrote the code:
 
@@ -33,11 +35,11 @@ Other defaults that keep a preview away from production, whoever wrote the code:
 - named volumes are the preview's own (`<slug>-pr-<n>-...`): it never mounts the application's data, nor a volume of another workload;
 - a **writable host path** (bind mount) of the application is not mounted in the preview; a read-only one is;
 - build layers are cached per pull request, never shared with the application's cache;
-- on the shared environment network the preview answers to its own name only, never to the application's.
+- when it shares the networks, the preview answers to its own name only, never to the application's.
 
 ## Preview variables
 
-In the environment tab, a variable marked **Preview only** is used by previews and replaces a regular variable with the same name there. A regular deployment never sees it. Use them for a staging database, a sandbox payment key, a different public URL. Variables without the flag are shared by the application and its previews. Secrets can be preview-only too.
+In the environment tab, a variable marked **Preview only** is used by previews and replaces a regular variable with the same name there. A regular deployment never sees it. Use them for a staging database, a sandbox payment key, a different public URL. **Plain** variables without the flag are shared by the application and its previews; secrets are not (see above). Secrets can be preview-only too, and a preview gets those.
 
 ## Comments on the pull request
 

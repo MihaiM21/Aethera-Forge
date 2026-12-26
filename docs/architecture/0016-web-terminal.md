@@ -1,6 +1,9 @@
 # ADR 0016: Web terminal in containers
 
-Date: 2026-12-24. Status: accepted. Amends [ADR 0002](0002-agent-communication.md), extends [ADR 0010](0010-backups-notifications-tasks.md).
+- Status: accepted
+- Date: 2026-12-24
+- Scope: an interactive shell in a workload container: the session protocol, the agent's limits and target policy, the administrator-only WebSocket, audit without recording
+- Related: amends [ADR 0002](0002-agent-communication.md), extends [ADR 0010](0010-backups-notifications-tasks.md)
 
 ## Context
 
