@@ -1083,7 +1083,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Where the visitors of an imported application go, and what is in the way of moving them */
+        /** Which copy is in use, the one in Coolify or the one here, and what is in the way of moving it */
         get: operations["getApplicationHandover"];
         put?: never;
         post?: never;
@@ -1103,8 +1103,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Send the visitors to Aethera
-         * @description A job. Coolify's proxy first gets one more copy of the site that forwards here, then its own copy leaves the rotation, and only when the site answers from here is that copy stopped (and kept). The site is not interrupted. If the site does not work from here, everything goes back by itself.
+         * Take over from Coolify's copy
+         * @description A job. Coolify's proxy first gets one more copy of the site that forwards here, then its own copy leaves the rotation, and only when the site answers from here is that copy stopped (and kept). The site is not interrupted. When the copy keeps data in volumes, the switch is a deployment: visitors wait while the copy is stopped and its volumes are archived and unpacked here. If it does not work from here, everything goes back by itself.
          */
         post: operations["switchApplicationHandover"];
         delete?: never;
@@ -1123,10 +1123,67 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Send the visitors back to Coolify's copy
-         * @description A job: starts Coolify's containers again, waits until they are healthy and takes the bridge away. The application in Aethera keeps running. Data written here meanwhile stays here.
+         * Go back to Coolify's copy
+         * @description A job. Starts Coolify's containers again, waits until they are healthy and takes the bridge away. The application in Aethera keeps running, unless its data was moved: then it is stopped. Data written here meanwhile stays here.
          */
         post: operations["revertApplicationHandover"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/services/{id}/handover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Which copy is in use, the one in Coolify or the one here, and what is in the way of moving it */
+        get: operations["getServiceHandover"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/services/{id}/handover/switch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take over from Coolify's copy
+         * @description A job. A deployment: when the image is ready, Coolify's container is stopped (and kept), its volumes are archived and unpacked here, and the service starts on them under the host name and the port it had. Coolify's volumes are never written. When it does not come up here, Coolify's container is started again. If it does not work from here, everything goes back by itself.
+         */
+        post: operations["switchServiceHandover"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/services/{id}/handover/revert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Go back to Coolify's copy
+         * @description A job. Stops the service here and starts Coolify's container on its own data. Data written here meanwhile stays here.
+         */
+        post: operations["revertServiceHandover"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4533,9 +4590,18 @@ export interface components {
             warnings: string[];
             sites: string[];
             former: components["schemas"]["FormerContainerDto"][];
+            volumes: components["schemas"]["HandoverVolumeDto"][];
+            ports: (number | string)[];
         };
         /** @enum {unknown} */
         HandoverState: "coolify" | "aethera" | "unfinished";
+        HandoverVolumeDto: {
+            service: null | string;
+            path: string;
+            source: string;
+            /** Format: int64 */
+            sizeBytes: null | number | string;
+        };
         HealthCheckRequest: {
             type?: null | string;
             path?: null | string;
@@ -5802,6 +5868,7 @@ export interface components {
             /** Format: date-time */
             updatedAt: unknown;
             warnings?: null | string[];
+            importedFrom?: null | string;
         };
         ServiceSummary: {
             /** Format: uuid */
@@ -5980,6 +6047,8 @@ export interface components {
         StepStatus: "running" | "succeeded" | "failed" | "skipped" | "cancelled";
         SwitchHandoverRequest: {
             leaveData?: null | boolean;
+            copyData?: null | boolean;
+            publishPorts?: null | boolean;
         };
         SystemBackupPolicyResponse: {
             policy: null | components["schemas"]["BackupPolicyResponse"];
@@ -11803,6 +11872,202 @@ export interface operations {
         };
     };
     revertApplicationHandover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobDto"];
+                };
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getServiceHandover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HandoverDto"];
+                };
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    switchServiceHandover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": null | components["schemas"]["SwitchHandoverRequest"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobDto"];
+                };
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    revertServiceHandover: {
         parameters: {
             query?: never;
             header?: never;

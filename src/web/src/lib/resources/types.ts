@@ -69,6 +69,8 @@ export type WebhookDelivery = S["WebhookDeliveryDto"];
 export type WebhookSetupRequest = S["WebhookSetupRequest"];
 export type GitCredential = S["GitCredentialResponse"];
 export type Handover = S["HandoverDto"];
+/** The two kinds of workload, as they are called in the paths of the API. */
+export type WorkloadKind = "applications" | "services";
 export type CoolifyPreview = S["CoolifyPreviewDto"];
 export type CoolifyImportRequest = S["CoolifyImportRequest"];
 export type CoolifyImport = S["CoolifyImportDto"];

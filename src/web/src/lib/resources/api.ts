@@ -70,6 +70,7 @@ import type {
   Webhook,
   WebhookDelivery,
   WebhookSetupRequest,
+  WorkloadKind,
 } from "./types";
 
 type Signal = { signal?: AbortSignal };
@@ -246,9 +247,10 @@ export function createResourcesApi(client: ApiClient) {
 
     /** Where the visitors of an application imported from Coolify go, and moving them (administrators). */
     handover: {
-      get: (id: string, o: Signal = {}) => client.get<Handover>(`${workload("applications", id)}/handover`, o),
-      switch: (id: string, leaveData = false) => client.post<Job>(`${workload("applications", id)}/handover/switch`, { leaveData }),
-      revert: (id: string) => client.post<Job>(`${workload("applications", id)}/handover/revert`, {}),
+      get: (kind: WorkloadKind, id: string, o: Signal = {}) => client.get<Handover>(`${workload(kind, id)}/handover`, o),
+      switch: (kind: WorkloadKind, id: string, body: { leaveData?: boolean; copyData?: boolean; publishPorts?: boolean } = {}) =>
+        client.post<Job>(`${workload(kind, id)}/handover/switch`, body),
+      revert: (kind: WorkloadKind, id: string) => client.post<Job>(`${workload(kind, id)}/handover/revert`, {}),
     },
     imports: {
       previewCoolify: (body: { url: string; token: string }) => client.post<CoolifyPreview>("/imports/coolify/preview", body),
