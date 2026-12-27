@@ -90,7 +90,8 @@ public sealed record ImageSnapshot(string Image, string Tag, ImagePullPolicy Pul
 /// <see cref="FilePath"/> is its path inside the application's git source). <see cref="RoutedService"/> is the service of domains from before
 /// ADR 0010 that name none (<see cref="DomainEntry.ComposeService"/>).
 /// </summary>
-public sealed record ComposeSnapshot(string Content, string? RoutedService, string? FilePath = null);
+/// <param name="PublishPorts">False: the host ports in the file are not published. Snapshots from before ADR 0019 read as true.</param>
+public sealed record ComposeSnapshot(string Content, string? RoutedService, string? FilePath = null, bool PublishPorts = true);
 
 public sealed record RuntimeSnapshot
 {

@@ -122,13 +122,13 @@ public static class DeploymentSnapshotFactory
                     return s with
                     {
                         Git = new GitSnapshot(composeGit.RepositoryUrl, composeGit.Branch, composeGit.CommitPin, composeGit.GitCredentialId),
-                        Compose = new ComposeSnapshot("", null, filePath),
+                        Compose = new ComposeSnapshot("", null, filePath, compose.PublishPorts),
                     };
                 }
 
                 if (compose?.InlineContent is not { Length: > 0 } content)
                     throw new UnsupportedSourceException("source.not_configured", "The compose application has neither a file in the repository nor inline content.");
-                return s with { Compose = new ComposeSnapshot(content, null) };
+                return s with { Compose = new ComposeSnapshot(content, null, null, compose.PublishPorts) };
 
             default:
                 var git = app.GitSource ?? throw new UnsupportedSourceException("source.not_configured", "The application has no git source configured.");

@@ -130,6 +130,9 @@ public static class DeploymentPlanBuilder
     /// </summary>
     public static DeploymentPlan Build(DeploymentSnapshot s, PlanContext c) => Build(s, c, null);
 
+    /// <summary>Stands in the override for <c>!reset []</c>, which JSON cannot say.</summary>
+    private const string ResetMarker = "aethera-reset-0198a7";
+
     /// <summary>The host name an imported workload had before. A preview never answers to it: it belongs to the application it previews.</summary>
     private static string? FormerName(DeploymentSnapshot s) => s.Preview is null ? s.FormerName : null;
 
@@ -466,6 +469,7 @@ public static class DeploymentPlanBuilder
                         foreach (var (k, v) in c.Proxy.RouteLabels(route)) labels[k] = v;
                 if (service == primary) MergeCustomLabels(labels, s.CustomLabels);
                 block["labels"] = labels.ToDictionary(kv => kv.Key, kv => Escape(kv.Value));
+                if (!compose.PublishPorts) block["ports"] = ResetMarker;
 
                 if (runtimeEnv.Count > 0)
                     block["environment"] = runtimeEnv.OrderBy(e => e.Name, StringComparer.Ordinal)
@@ -510,7 +514,9 @@ public static class DeploymentPlanBuilder
             if (routed.Count > 0) topNetworks[c.ProxyNetwork] = new Dictionary<string, object> { ["external"] = true, ["name"] = c.ProxyNetwork };
             foreach (var n in s.Networks) topNetworks[n.DockerName] = new Dictionary<string, object> { ["external"] = true, ["name"] = n.DockerName };
             overrideFile = System.Text.Json.JsonSerializer.Serialize(
-                new Dictionary<string, object> { ["services"] = serviceBlocks, ["networks"] = topNetworks }, OverrideJson);
+                new Dictionary<string, object> { ["services"] = serviceBlocks, ["networks"] = topNetworks }, OverrideJson)
+                // JSON is YAML, except for the tag that takes a list of the file away instead of adding to it.
+                .Replace($"\"{ResetMarker}\"", "!reset []", StringComparison.Ordinal);
         }
 
         ComposeProjectSpec project;

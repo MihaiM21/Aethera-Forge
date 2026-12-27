@@ -141,7 +141,7 @@ public sealed class CoolifyResourceImportTests(CoolifyResourcesFixture fixture) 
         Assert.Contains("read:sensitive", Text(services["blind"], "unsupported"));
 
         var stack = preview["applications"]!.AsArray().Single(a => Text(a!, "sourceId") == "stack")!;
-        Assert.Contains("cannot be deployed while its Coolify copy runs", Warnings(stack));
+        Assert.Contains("Published ports left out (127.0.0.1:3000:3000)", Warnings(stack));
         Assert.Contains("not clear which service", Warnings(stack));
     }
 
@@ -209,7 +209,9 @@ public sealed class CoolifyResourceImportTests(CoolifyResourcesFixture fixture) 
         var db = scope.ServiceProvider.GetRequiredService<AetheraDbContext>();
         var app = await db.Applications.AsNoTracking().Include(a => a.ComposeSource).Include(a => a.EnvironmentVariables).Include(a => a.Domains).SingleAsync(a => a.Id == id);
         Assert.Equal((ApplicationSourceKind.Compose, "coolify", "grafuuid"), (app.SourceKind, app.ImportedFrom, app.ImportedId));
-        Assert.DoesNotContain("3300", app.ComposeSource!.InlineContent);
+        // The file keeps its ports, so they can be published once Coolify has let go of them.
+        Assert.Contains("3300:3000", app.ComposeSource!.InlineContent);
+        Assert.False(app.ComposeSource.PublishPorts);
         Assert.NotNull(app.EnvironmentVariables.Single(e => e.Key == "SERVICE_PASSWORD_GRAFANA").SecretId);
         var domain = Assert.Single(app.Domains);
         Assert.Equal(("grafana.example.test", "grafana", 3000), (domain.Hostname, domain.ComposeService, domain.TargetPort));

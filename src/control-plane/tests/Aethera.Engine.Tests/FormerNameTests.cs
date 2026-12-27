@@ -41,6 +41,16 @@ public sealed class FormerNameTests
     }
 
     [Fact]
+    public void Host_ports_of_a_compose_file_are_reset_for_every_service_only_when_asked()
+    {
+        var published = Snapshot(null) with { SourceKind = ApplicationSourceKind.Compose, Image = null, Compose = new ComposeSnapshot("services: {}", null, "docker-compose.yml"), Git = new GitSnapshot("https://x.test/a.git", "main", null, null) };
+        Assert.DoesNotContain("ports", DeploymentPlanBuilder.Build(published, Context()).Compose!.OverrideFile!);
+        var closed = DeploymentPlanBuilder.Build(published with { Compose = published.Compose! with { PublishPorts = false } }, Context()).Compose!.OverrideFile!;
+        Assert.Equal(2, closed.Split("\"ports\":!reset []").Length - 1);
+        Assert.True(DeploymentSnapshot.FromJson("""{"workloadId":"0198a000-0000-7000-8000-000000000001","environmentId":"0198a000-0000-7000-8000-000000000002","slug":"a","sourceKind":"compose","compose":{"content":"x"}}""").Compose!.PublishPorts);
+    }
+
+    [Fact]
     public void A_preview_leaves_it_to_the_application_it_previews()
     {
         var preview = Snapshot("nccww0ks") with { Preview = new PreviewSnapshot(Guid.NewGuid(), 7) };

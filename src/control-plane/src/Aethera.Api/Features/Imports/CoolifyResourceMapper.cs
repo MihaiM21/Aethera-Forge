@@ -146,7 +146,7 @@ internal static partial class CoolifyResourceMapper
         CoolifyComposeResult compose;
         try
         {
-            compose = CoolifyComposeFile.Convert(raw, keepPorts);
+            compose = CoolifyComposeFile.Convert(raw, keepPorts: true); // the file keeps them; whether they are published is a setting
         }
         catch (ComposeInvalidException ex)
         {
@@ -173,12 +173,12 @@ internal static partial class CoolifyResourceMapper
         var volumes = Items(storages, "persistent_storages").Select(v => CoolifyMapper.Text(v, "mount_path")).OfType<string>().Distinct().ToList();
         return new(name, type, new CreateApplicationRequest
         {
-            Name = name, SourceKind = "compose", Compose = new ComposeSourceRequest { InlineContent = compose.Content }, AutoDomain = false,
+            Name = name, SourceKind = "compose", Compose = new ComposeSourceRequest { InlineContent = compose.Content, PublishPorts = keepPorts }, AutoDomain = false,
         }, compose, imported, domains, hidden, volumes, warnings, null);
     }
 
     public static string PortsLeftOut(IReadOnlyList<string> ports) =>
-        $"Published ports left out ({string.Join(", ", ports)}): Coolify holds them on the same server. Publish them again after the move if something outside connects to them.";
+        $"Published ports left out ({string.Join(", ", ports)}): Coolify holds them on the same server. Publish them again in the settings once it has moved, if something outside connects to them.";
 
     /// <summary>The names in <c>environment:</c> lists that carry no value (<c>- SERVICE_URL_GRAFANA_3000</c>) are not among Coolify's variables.</summary>
     private static IEnumerable<string> VariableNames(string compose) => BareName().Matches(compose).Select(m => m.Value);

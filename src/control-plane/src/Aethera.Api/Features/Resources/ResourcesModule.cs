@@ -58,6 +58,7 @@ public static class ResourcesModule
         EnvVarEndpoints.Map(api, "services", "service");
         SharedVariableEndpoints.Map(api);
         Imports.CoolifyImportEndpoints.Map(api);
+        Imports.HandoverEndpoints.Map(api);
         SecretEndpoints.Map(api);
         RegistryEndpoints.Map(api);
         VolumeEndpoints.Map(api);

@@ -7773,6 +7773,287 @@
         "x-required-scope": "admin"
       }
     },
+    "/api/v1/applications/{id}/handover": {
+      "get": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Where the visitors of an imported application go, and what is in the way of moving them",
+        "operationId": "getApplicationHandover",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HandoverDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated (auth.unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role or token scope insufficient (auth.forbidden, auth.insufficient_scope).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (internal.error).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": [ ]
+          },
+          {
+            "bearerAuth": [ ]
+          }
+        ],
+        "x-required-scope": "read"
+      }
+    },
+    "/api/v1/applications/{id}/handover/switch": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Send the visitors to Aethera",
+        "description": "A job. Coolify's proxy first gets one more copy of the site that forwards here, then its own copy leaves the rotation, and only when the site answers from here is that copy stopped (and kept). The site is not interrupted. If the site does not work from here, everything goes back by itself.",
+        "operationId": "switchApplicationHandover",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SwitchHandoverRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated (auth.unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role or token scope insufficient (auth.forbidden, auth.insufficient_scope).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (internal.error).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": [ ]
+          },
+          {
+            "bearerAuth": [ ]
+          }
+        ],
+        "x-required-scope": "admin"
+      }
+    },
+    "/api/v1/applications/{id}/handover/revert": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Send the visitors back to Coolify's copy",
+        "description": "A job: starts Coolify's containers again, waits until they are healthy and takes the bridge away. The application in Aethera keeps running. Data written here meanwhile stays here.",
+        "operationId": "revertApplicationHandover",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated (auth.unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role or token scope insufficient (auth.forbidden, auth.insufficient_scope).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (internal.error).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": [ ]
+          },
+          {
+            "bearerAuth": [ ]
+          }
+        ],
+        "x-required-scope": "admin"
+      }
+    },
     "/api/v1/secrets": {
       "get": {
         "tags": [
@@ -22571,6 +22852,12 @@
             "items": {
               "type": "string"
             }
+          },
+          "importedFrom": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -23906,6 +24193,12 @@
               "null",
               "string"
             ]
+          },
+          "publishPorts": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },
@@ -23927,6 +24220,10 @@
               "null",
               "string"
             ]
+          },
+          "publishPorts": {
+            "type": "boolean",
+            "default": true
           }
         }
       },
@@ -27393,6 +27690,43 @@
         },
         "description": "One field-level problem. Exactly one of pointer (JSON Pointer into the body) or parameter (query/path) is set."
       },
+      "FormerContainerDto": {
+        "required": [
+          "name",
+          "service",
+          "image",
+          "running",
+          "routed",
+          "dataPaths"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "service": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "image": {
+            "type": "string"
+          },
+          "running": {
+            "type": "boolean"
+          },
+          "routed": {
+            "type": "boolean"
+          },
+          "dataPaths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "FreeCapacityResponse": {
         "required": [
           "cpuCores",
@@ -27705,6 +28039,63 @@
             "type": "boolean"
           }
         }
+      },
+      "HandoverDto": {
+        "required": [
+          "state",
+          "canSwitch",
+          "blockers",
+          "data",
+          "warnings",
+          "sites",
+          "former"
+        ],
+        "type": "object",
+        "properties": {
+          "state": {
+            "$ref": "#/components/schemas/HandoverState"
+          },
+          "canSwitch": {
+            "type": "boolean"
+          },
+          "blockers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sites": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "former": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FormerContainerDto"
+            }
+          }
+        }
+      },
+      "HandoverState": {
+        "enum": [
+          "coolify",
+          "aethera",
+          "unfinished"
+        ]
       },
       "HealthCheckRequest": {
         "type": "object",
@@ -33689,6 +34080,17 @@
           "skipped",
           "cancelled"
         ]
+      },
+      "SwitchHandoverRequest": {
+        "type": "object",
+        "properties": {
+          "leaveData": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        }
       },
       "SystemBackupPolicyResponse": {
         "required": [

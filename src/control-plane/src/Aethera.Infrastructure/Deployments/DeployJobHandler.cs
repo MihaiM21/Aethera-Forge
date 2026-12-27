@@ -243,6 +243,13 @@ public sealed class DeployJobHandler : IJobHandler
             }, cancellationToken);
         }
 
+        if (preview is null)
+        {
+            // What it still uses in Coolify answers to the same names from here (ADR 0019).
+            var values = snapshot.Env.Select(e => e.Value).OfType<string>().Concat(secrets.Values).ToList();
+            await Handover.FormerNeighbours.AttachAsync(context, db, sp.GetRequiredService<IServerTransportResolver>(), app, deployment.ServerId, values, cancellationToken);
+        }
+
         var buildRecord = await PrepareBuildRecordAsync(db, clock, deployment, snapshot, context, cancellationToken);
         var resolver = sp.GetRequiredService<IServerTransportResolver>();
         var proxyOptions = sp.GetRequiredService<IOptions<ProxyOptions>>().Value;

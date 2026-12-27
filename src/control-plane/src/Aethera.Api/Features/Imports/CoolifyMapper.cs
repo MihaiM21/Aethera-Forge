@@ -88,7 +88,7 @@ internal static partial class CoolifyMapper
             {
                 kind = ApplicationSourceKind.Compose;
                 var file = Relative(Text(application, "docker_compose_location")) ?? "docker-compose.yaml";
-                compose = new ComposeSourceRequest { FilePath = baseDirectory is null ? file : $"{baseDirectory}/{file}" };
+                compose = new ComposeSourceRequest { FilePath = baseDirectory is null ? file : $"{baseDirectory}/{file}", PublishPorts = keepPorts };
             }
             else
             {
@@ -137,8 +137,7 @@ internal static partial class CoolifyMapper
             {
                 var file = CoolifyComposeFile.Convert(raw, keepPorts: true);
                 (services, published) = (file.Services, file.PublishedPorts.ToList());
-                if (published.Count > 0)
-                    warnings.Add($"Its compose file publishes {string.Join(", ", published)}. On the same server Coolify holds these ports, so it cannot be deployed while its Coolify copy runs.");
+                if (published.Count > 0 && !keepPorts) warnings.Add(CoolifyResourceMapper.PortsLeftOut(published));
             }
             catch (Aethera.Api.Features.Resources.Trust.ComposeInvalidException)
             {

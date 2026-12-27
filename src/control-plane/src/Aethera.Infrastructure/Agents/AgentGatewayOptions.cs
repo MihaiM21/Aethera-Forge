@@ -130,6 +130,14 @@ public sealed class AgentGatewayOptions
     /// <summary>Time without any inbound message after which the stream is closed with <c>HEARTBEAT_TIMEOUT</c>.</summary>
     public TimeSpan HeartbeatTimeout => TimeSpan.FromTicks(Heartbeat.Ticks * Math.Max(1, HeartbeatMissLimit));
 
+    /// <summary>
+    /// The agent's image (<c>repository:tag</c>), whose binary also is the forwarder of a handover (ADR 0019). Null = the released image of this version.
+    /// </summary>
+    public string? Image { get; set; }
+
+    /// <inheritdoc cref="Image"/>
+    public string EffectiveImage => string.IsNullOrWhiteSpace(Image) ? $"ghcr.io/mihaim21/aethera-forge/agent:{SelfOps.AppVersion.Current}" : Image.Trim();
+
     /// <summary>The endpoint agents dial, never empty.</summary>
     public string EffectivePublicEndpoint => string.IsNullOrWhiteSpace(PublicEndpoint) ? $"localhost:{GrpcPort}" : PublicEndpoint.Trim();
 

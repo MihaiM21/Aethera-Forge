@@ -1005,6 +1005,10 @@ namespace Aethera.Infrastructure.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("inline_content");
 
+                    b.Property<bool>("PublishPorts")
+                        .HasColumnType("boolean")
+                        .HasColumnName("publish_ports");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
