@@ -8,6 +8,8 @@
 #   1. install.sh finds the taken ports by itself: another UI port, Aethera's proxy on 18080/18443; the other site never stops answering
 #   2. a port that is asked for but taken is refused before anything is installed
 #   3. an application deployed in Aethera answers through Aethera's proxy, and neither proxy serves the other's sites
+#      also: a database and a one-click service imported from a stand-in for Coolify's API deploy, and answer to the host names and the
+#      password that the applications of that platform use (ADR 0018)
 #   4. taking 80 and 443 over is refused while they are held (naming the container), and changes nothing
 #   5. PUT /system/http-port moves the UI through the updater; a taken port is refused and the UI stays
 #   6. once the other proxy is stopped, Aethera's takes 80 and 443 over, and the application answers there without a redeploy
@@ -54,7 +56,7 @@ for image in "${images[@]}"; do docker image inspect "$image" >/dev/null 2>&1 ||
 docker rm -f -v "$DIND" >/dev/null 2>&1 || true
 docker run -d --privileged --name "$DIND" -e DOCKER_TLS_CERTDIR= docker:27-dind >/dev/null
 for _ in $(seq 1 60); do D docker info >/dev/null 2>&1 && break; sleep 1; done
-D apk add --no-cache bash curl openssl coreutils jq >/dev/null
+D apk add --no-cache bash curl openssl coreutils jq python3 >/dev/null
 docker save "${images[@]}" | docker exec -i "$DIND" docker load >/dev/null
 docker cp "$WROOT/deploy" "$DIND:/deploy" >/dev/null
 ok "a fresh Linux host with Docker is ready"
@@ -121,7 +123,79 @@ wait_for "new.test on Aethera's proxy" 20 'curl -fsS -m 2 -H "Host: new.test" ht
 [ "$(dsh 'curl -s -o /dev/null -w "%{http_code}" -H "Host: new.test" http://127.0.0.1/')" = 404 ] || fail "the other proxy serves Aethera's site"
 [ "$(dsh 'curl -s -o /dev/null -w "%{http_code}" -H "Host: old.test" http://127.0.0.1:18080/')" = 404 ] || fail "Aethera's proxy serves the other platform's site"
 ok "an application answers through Aethera's proxy, and neither proxy serves the other's sites"
-container="$(dsh 'docker ps -q --filter label=aethera.workload' | head -n1)"
+container="$(dsh "docker ps -q --filter label=aethera.workload=$app_id")"
+
+# ---------------------------------------------------------------------------------------------------------------- 3b. the import
+# Coolify's API as 4.7.13 answers a token with read:sensitive, for one database and one service.
+docker exec -i "$DIND" sh -c 'cat > /tmp/coolify.py' <<'PY'
+import json
+from http.server import BaseHTTPRequestHandler, HTTPServer
+COMPOSE = """services:
+  web:
+    image: traefik/whoami:v1.11
+    container_name: web
+    exclude_from_hc: true
+    command: ["--name", "from-coolify"]
+    environment:
+      - SERVICE_URL_WEB_80
+      - TITLE=${SERVICE_PASSWORD_WEB}
+    volumes:
+      - web-data:/data
+    ports:
+      - "80:80"
+    labels:
+      - traefik.enable=true
+"""
+ANSWERS = {
+    "projects": [{"id": 1, "uuid": "p1", "name": "Old"}],
+    "projects/p1/environments": [{"id": 10, "name": "production"}],
+    "applications": [],
+    "databases": [{"uuid": "pgformername", "name": "main-db", "database_type": "standalone-postgresql", "environment_id": 10, "image": "postgres:17",
+                   "postgres_user": "t1", "postgres_password": "p@ss-word", "postgres_db": "turnone", "is_public": True, "public_port": 5432}],
+    "databases/pgformername/envs": [],
+    "databases/pgformername/storages": {"persistent_storages": [{"name": "postgres-data-x", "mount_path": "/var/lib/postgresql/data"}], "file_storages": []},
+    "services": [{"uuid": "svcformername", "name": "tool", "service_type": "tool", "environment_id": 10, "docker_compose_raw": COMPOSE}],
+    "services/svcformername/envs": [{"key": "SERVICE_PASSWORD_WEB", "value": "s3cret"}],
+    "services/svcformername/applications": [{"name": "web", "fqdn": "http://tool.test"}],
+}
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        ok = self.headers.get("Authorization") == "Bearer 1|token"
+        answer = ANSWERS.get(self.path.removeprefix("/api/v1/")) if ok else None
+        self.send_response(200 if answer is not None else 404 if ok else 401)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(json.dumps(answer).encode())
+    def log_message(self, *args): pass
+HTTPServer(("0.0.0.0", 8000), Handler).serve_forever()
+PY
+docker exec -d "$DIND" python3 /tmp/coolify.py
+gateway="$(dsh "docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}'")"
+r="$(api POST /imports/coolify "{\"url\":\"http://$gateway:8000\",\"token\":\"1|token\",\"serverId\":\"$server\",\"databaseIds\":[\"pgformername\"],\"serviceIds\":[\"svcformername\"],\"includeDomains\":true}")"
+[ "$(status <<<"$r")" = 200 ] || fail "the import failed: $r"
+db_id="$(body <<<"$r" | jq -r '.results[] | select(.kind=="database") | .serviceId // empty')"
+tool_id="$(body <<<"$r" | jq -r '.results[] | select(.kind=="service") | .applicationId // empty')"
+[ -n "$db_id" ] && [ -n "$tool_id" ] || fail "the import did not create both: $r"
+deploy() { # deploy <services|applications> <id>
+  local id state; id="$(api POST "/$1/$2/deployments" '{}' | body | jq -r .id)"
+  for _ in $(seq 1 90); do
+    state="$(api GET "/deployments/$id" | body | jq -r .status)"
+    case "$state" in running) return 0 ;; failed|cancelled) api GET "/deployments/$id" | body | jq -c '{status, failedStep, failureMessage}' >&2; fail "the imported $1 did not deploy" ;; esac
+    sleep 1
+  done
+  fail "the imported $1 did not finish deploying"
+}
+deploy services "$db_id"
+deploy applications "$tool_id"
+db_container="$(dsh "docker ps -q --filter label=aethera.workload=$db_id")"
+network="$(dsh "docker inspect -f '{{range \$n, \$_ := .NetworkSettings.Networks}}{{println \$n}}{{end}}' $db_container" | head -n1)"
+[ "$(dsh "docker run --rm --network $network postgres:17 psql 'postgres://t1:p%40ss-word@pgformername:5432/turnone' -tAc 'select 6*7'")" = 42 ] \
+  || fail "the imported database does not answer under its former name with its former password"
+dsh "docker run --rm --network $network postgres:17 bash -c 'exec 3<>/dev/tcp/web-svcformername/80; printf \"GET / HTTP/1.0\r\n\r\n\" >&3; cat <&3' | grep -q 'Name: from-coolify'" \
+  || fail "the imported service does not answer under its former name"
+wait_for "tool.test on Aethera's proxy" 20 'curl -fsS -m 2 -H "Host: tool.test" http://127.0.0.1:18080/ | grep -q "Name: from-coolify"'
+[ -z "$(dsh "docker port $db_container")" ] || fail "the imported database is published on the host"
+ok "an imported database and service deploy, and answer to their former names and password"
 
 # ---------------------------------------------------------------------------------------------------------------- 4. too early
 proxy_before="$(D docker inspect -f '{{.Id}}' aethera-traefik)"
@@ -159,7 +233,7 @@ D docker rm -f coolify-proxy >/dev/null
 r="$(api PUT "/servers/$server/proxy/ports" '{"httpPort":80,"httpsPort":443}')"
 [ "$(status <<<"$r")" = 200 ] || fail "taking 80 and 443 over failed: $r"
 wait_for "new.test on port 80" 15 'curl -fsS -m 2 -H "Host: new.test" http://127.0.0.1/ | grep -q "Host: new.test"'
-[ "$(dsh 'docker ps -q --filter label=aethera.workload' | head -n1)" = "$container" ] || fail "the application was redeployed"
+[ "$(dsh "docker ps -q --filter label=aethera.workload=$app_id")" = "$container" ] || fail "the application was redeployed"
 ok "Aethera's proxy holds 80 and 443; the application answers there without a redeploy"
 
 echo "coexistence e2e: all checks passed"

@@ -75,6 +75,7 @@ Dependency direction in the control plane: `Api -> Infrastructure, Engine -> Dom
 | [0015](0015-github-app.md) | GitHub App integration (manifest flow, one-repository tokens, one webhook for all repositories) |
 | [0016](0016-web-terminal.md) | Web terminal in workload containers: a session protocol, the agent's limits and target policy, administrator-only WebSocket, audit without recording |
 | [0017](0017-side-by-side-with-another-proxy.md) | Running next to another platform on the same server: the proxy's and the UI's host ports, and taking 80 and 443 over |
+| [0018](0018-importing-databases-and-services.md) | Importing databases, one-click services, volumes and scheduled tasks from Coolify, and the former host names they keep |
 
 ## Guides
 

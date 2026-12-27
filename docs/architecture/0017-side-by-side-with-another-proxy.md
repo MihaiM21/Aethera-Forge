@@ -46,7 +46,8 @@ The agent gateway's port (9443) is not changed this way: the agents of other ser
 ## Consequences
 
 - Aethera and Coolify run side by side. Their Traefik instances see each other's containers through Docker but use different entry point
-  names (`web`/`websecure`, `http`/`https`), so neither serves the other's routes.
+  names (`web`/`websecure`, `http`/`https`), so neither serves the other's routes. With Caddy as Coolify's proxy there is nothing to
+  confuse: it reads `caddy` labels only, which Aethera never sets.
 - While the proxy is on other ports, a site on it is reached with the port in the address (`https://app.example.com:18443`), and HTTPS uses
   a self-signed certificate unless the domain uses DNS-01. An HTTP request redirected to HTTPS goes to port 443, the other platform.
 - Moving the traffic of a domain and taking over 80 and 443 at the end are separate decisions; this one only makes them possible.

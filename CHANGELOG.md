@@ -4,13 +4,16 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
-Database migration `AddServerProxyPorts`. Update the control plane and the agents together: an older agent keeps its proxy on 80 and 443.
+Database migrations `AddServerProxyPorts` and `AddWorkloadImportSource`. Update the control plane and the agents together: an older agent keeps its proxy on 80 and 443.
 
 ### Added
 - **Install next to Coolify (or any other proxy) on the same server.** The installer finds taken ports and chooses free ones for the UI and for Aethera's proxy. When the other platform is gone, *Servers > Settings > Proxy ports* takes 80 and 443 over; a port that is still held is refused, with the name of the container, and nothing changes (`PUT /api/v1/servers/{id}/proxy/ports`, ADR 0017).
 - **Change the port of the UI** in Settings > System, or with `aethera port <n>` on the host. The port is checked first, and the old one comes back when the control plane does not start on the new one.
 
+- **The Coolify import covers databases, one-click services, volumes and scheduled tasks.** Databases keep their image, user and password; services become compose applications; everything still answers to the host name it had in Coolify, so connection strings stay as they are. Volumes come over empty and scheduled tasks switched off. What was imported before is marked and not imported twice (ADR 0018).
+
 ### Changed
+- The Coolify import no longer publishes the host ports of applications unless asked to (`includePublishedPorts`), and a port in a Coolify domain (`https://app.example.com:3000`) is used as the container port.
 - The proxy's image is pulled before the running proxy is replaced, so a registry that is down no longer takes the sites offline.
 
 ### Fixed

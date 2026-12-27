@@ -29,7 +29,7 @@ In Coolify, write down for every resource: the repository and branch (or image a
 
 Decide the cut-over order: databases last (they hold state), stateless applications first.
 
-Applications can be imported (next but one section), so for them this inventory is a check list. Services, databases, volumes and data are not imported.
+Applications, one-click services and databases can be imported (next but one section), so for them this inventory is a check list. Their data is not: section 3.
 
 ## 1. Install Aethera on the new server
 
@@ -50,15 +50,28 @@ Back up `/opt/aethera/.env`. See [install.md](install.md) for the details and fo
 
 ## Import the applications
 
-Settings > Import (administrators) reads Coolify's API and creates the applications in Aethera, with their projects and environments, build settings, port, health check, resource limits, deploy commands, watch paths and environment variables.
+Settings > Import (administrators) reads Coolify's API and creates what you choose in Aethera, in the same projects and environments:
+
+| In Coolify | In Aethera |
+|---|---|
+| Application | Application, with build settings, port, health check, limits, deploy commands, watch paths, variables, volumes and scheduled tasks |
+| PostgreSQL, MySQL, MariaDB, MongoDB, Redis | Service from the template, with the **same image**, user, password and limits |
+| One-click service | Compose application, with its variables, domains and scheduled tasks |
+| KeyDB, Dragonfly, ClickHouse, SQLite | Listed, not imported |
 
 1. In Coolify, enable API access and create a token with the permissions `read` and `read:sensitive` (without the second one Coolify does not give out variable values). Delete the token afterwards.
-2. In Aethera, enter Coolify's address and the token and press *Look at Coolify*. Nothing changes yet: you get the list of applications, what each one will become, and a warning for every setting that cannot be carried over.
-3. Choose the applications and the server, and import. **Nothing is deployed and automatic deploys are off**, so Coolify keeps serving.
+2. In Aethera, enter Coolify's address and the token and press *Look at Coolify*. Nothing changes yet: you get everything it holds, what each one will become, and a warning for every setting that cannot be carried over. On the same server, use the server's address (`http://<server ip>:8000`), not `localhost`.
+3. Take off what you do not want, choose the server, and import. **Nothing is deployed, automatic deploys are off and scheduled tasks are switched off**, so Coolify keeps serving and nothing runs twice.
 
-Not imported, so set them up by hand (the steps below): services and databases (create them from templates), persistent storage (Coolify's API does not list it: check the *Persistent Storage* page of every application), deploy keys and private repository access (add a Git credential or connect a GitHub App before the import and pick it there), basic auth, custom labels and docker options, command health checks, and variables Coolify only showed once. Coolify's preview variables are skipped.
+**Former names keep working.** Coolify's applications reach a database by its identifier (`postgres://...@nca1exampledatabase00001:5432/app`). An imported database, service or application still answers to that name inside its environment, so connection strings do not have to change. It works only inside the same environment, like every service name.
 
-Variables whose names look like passwords, tokens or keys become secrets. Check them, and replace the database and Redis host names with the names of your new services before the first deployment. Domains are left out unless you tick *Add the domains too*: do that only once DNS points at Aethera or a DNS provider is set up (see Cloudflare below).
+**Volumes come over empty.** Move the data (section 3) before you deploy an imported database: applications that use the former name would otherwise find an empty one.
+
+**Host ports are left out** unless you tick *Publish the same ports*, because Coolify holds them on the same server. Databases are always imported closed, also those Coolify opens to the internet: publish the port afterwards if something outside really connects to it. A compose file in your repository is used as it is, so an application whose file publishes ports can only be deployed after its Coolify copy is stopped.
+
+Not imported, so set them up by hand (the steps below): data, host folders and files mounted from Coolify, custom database configuration files, TLS of databases, backup schedules, deploy keys and private repository access (add a Git credential or connect a GitHub App before the import and pick it there), basic auth, custom labels and docker options, command health checks, and variables Coolify only showed once. Coolify's preview variables are skipped.
+
+Variables whose names look like passwords, tokens or keys become secrets. Check them. Replace a database host name only when that database was not imported. Domains are left out unless you tick *Add the domains too*: do that only once DNS points at Aethera or a DNS provider is set up (see Cloudflare below).
 
 ## 2. Recreate the stack in Aethera
 
