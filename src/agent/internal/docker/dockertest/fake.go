@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"strings"
 	"sync"
 	"time"
@@ -32,6 +33,7 @@ type Fake struct {
 	Images      map[string]*agentv1.ImageInfo     // key: id
 	Volumes     map[string]*agentv1.VolumeInfo
 	Networks    map[string]*agentv1.NetworkInfo // key: name
+	VolumeBytes map[string]int64                // key: name; what VolumeSizes measures
 	Calls       []string
 	Created     []*agentv1.ContainerSpec
 	PullAuths   []*agentv1.RegistryAuth
@@ -390,6 +392,13 @@ func (f *Fake) VolumeList(context.Context, []string) ([]*agentv1.VolumeInfo, err
 		out = append(out, proto.Clone(v).(*agentv1.VolumeInfo))
 	}
 	return out, nil
+}
+
+// VolumeSizes answers with VolumeBytes.
+func (f *Fake) VolumeSizes(context.Context) (map[string]int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return maps.Clone(f.VolumeBytes), nil
 }
 
 func (f *Fake) VolumeInspect(_ context.Context, name string) (*agentv1.VolumeInfo, error) {

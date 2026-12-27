@@ -116,6 +116,8 @@ type API interface {
 	ImageRemove(ctx context.Context, ref string, force bool) ([]string, error)
 
 	VolumeList(ctx context.Context, labelFilters []string) ([]*agentv1.VolumeInfo, error)
+	// VolumeSizes measures every volume that can be measured; it is slow with a lot of data.
+	VolumeSizes(ctx context.Context) (map[string]int64, error)
 	VolumeInspect(ctx context.Context, name string) (*agentv1.VolumeInfo, error)
 	VolumeCreate(ctx context.Context, req *agentv1.VolumeCreate) (*agentv1.VolumeInfo, error)
 	VolumeRemove(ctx context.Context, name string, force bool) error

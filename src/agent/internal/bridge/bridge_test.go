@@ -3,10 +3,12 @@ package bridge
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"testing"
 	"time"
 )
@@ -191,5 +193,64 @@ func TestConfigIsChecked(t *testing.T) {
 		if _, err := ParsePorts(bad); err == nil {
 			t.Errorf("%q accepted", bad)
 		}
+	}
+}
+
+// A request that arrives before the application exists is answered once it does, one whose sender left is dropped, and once the application
+// was there its absence is an error again.
+func TestHoldsConnectionsUntilTheTargetIsThere(t *testing.T) {
+	free, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := free.Addr().(*net.TCPAddr).Port
+	free.Close()
+	addr, _, _ := start(t, Config{Ports: []int{port}, Target: "127.0.0.1", Hold: 20 * time.Second, Drain: time.Second})
+	dial := func(request string) net.Conn {
+		c, err := net.Dial("tcp", addr[port])
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprint(c, request)
+		return c
+	}
+	waiting, left := dial("patient\n"), dial("impatient\n")
+	defer waiting.Close()
+	time.Sleep(300 * time.Millisecond)
+	left.Close()
+	time.Sleep(600 * time.Millisecond)
+
+	l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := make(chan string, 4)
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			line, _ := bufio.NewReader(c).ReadString('\n')
+			seen <- line
+			fmt.Fprint(c, "ok\n")
+			c.Close()
+		}
+	}()
+	_ = waiting.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if got, err := bufio.NewReader(waiting).ReadString('\n'); got != "ok\n" {
+		t.Fatalf("got %q, %v", got, err)
+	}
+	time.Sleep(600 * time.Millisecond)
+	if len(seen) != 1 || <-seen != "patient\n" {
+		t.Fatal("only the request of the client that waited may arrive")
+	}
+
+	l.Close()
+	late := dial("late\n")
+	defer late.Close()
+	_ = late.SetReadDeadline(time.Now().Add(4 * time.Second))
+	if _, err := io.ReadAll(late); err != nil && errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatal("a target that was there once must not hold connections any more")
 	}
 }

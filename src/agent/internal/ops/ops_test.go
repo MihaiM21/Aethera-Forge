@@ -83,6 +83,31 @@ func TestImagePruneHonoursOlderThanAndLabels(t *testing.T) {
 	}
 }
 
+func TestVolumeListMeasuresOnlyWhenAsked(t *testing.T) {
+	d, f := newDeps()
+	f.Volumes["db"] = &agentv1.VolumeInfo{Name: "db", SizeBytes: -1}
+	f.Volumes["remote"] = &agentv1.VolumeInfo{Name: "remote", SizeBytes: -1}
+	f.VolumeBytes = map[string]int64{"db": 4096}
+	for _, asked := range []bool{false, true} {
+		cmd := &agentv1.Command{Request: &agentv1.Command_VolumeList{VolumeList: &agentv1.VolumeList{IncludeSizes: asked}}}
+		r, err := d.volumeList(context.Background(), envFor(cmd))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]int64{}
+		for _, v := range r.GetVolumeList().GetVolumes() {
+			got[v.GetName()] = v.GetSizeBytes()
+		}
+		want := int64(-1)
+		if asked {
+			want = 4096
+		}
+		if got["db"] != want || got["remote"] != -1 {
+			t.Fatalf("sizes asked for: %v, got %v", asked, got)
+		}
+	}
+}
+
 func TestVolumePruneNeverTouchesUnlabelledOrUsedVolumes(t *testing.T) {
 	d, f := newDeps()
 	f.Volumes["data-labelled"] = &agentv1.VolumeInfo{Name: "data-labelled", Labels: map[string]string{"aethera.managed": "true"}}
