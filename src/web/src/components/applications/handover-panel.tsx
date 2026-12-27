@@ -152,6 +152,7 @@ export function HandoverPanel({
               ))}
             </ul>
           )}
+          {data.state !== "coolify" && data.revertBlocker && <p className="text-xs text-muted-foreground">{data.revertBlocker}</p>}
           <FormError message={error} />
           <div className="flex flex-wrap gap-2">
             {data.state !== "aethera" && (
@@ -163,7 +164,7 @@ export function HandoverPanel({
               </Button>
             )}
             {data.state !== "coolify" && (
-              <Button variant="outline" disabled={busy} onClick={() => void start("Back to Coolify", () => api.handover.revert(kind, id))}>
+              <Button variant="outline" disabled={busy || !!data.revertBlocker} onClick={() => void start("Back to Coolify", () => api.handover.revert(kind, id))}>
                 Back to Coolify
               </Button>
             )}

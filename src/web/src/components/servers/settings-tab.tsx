@@ -22,6 +22,7 @@ import { BuildSettingsForm, ROLE_HELP } from "./build-settings";
 import { ErrorPanel, NativeSelect, SectionTitle } from "./common";
 import { JobProgress } from "./job-progress";
 import { JoinTokenPanel } from "./join-token-panel";
+import { PortTakeoverPanel } from "./port-takeover";
 import { ProxyPortsForm } from "./proxy-ports";
 import { PruneDialog } from "./prune-dialog";
 
@@ -448,6 +449,7 @@ export function SettingsTab({
           <SectionTitle index="03">
             <span id="proxy-title">Proxy ports</span>
           </SectionTitle>
+          <PortTakeoverPanel server={server} api={api} onChanged={() => onServerChanged()} />
           <ProxyPortsForm key={`proxy-${server.proxyHttpPort}-${server.proxyHttpsPort}`} server={server} api={api} onSaved={() => onServerChanged()} />
         </section>
       )}

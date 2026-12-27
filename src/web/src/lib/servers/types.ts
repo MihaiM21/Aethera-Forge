@@ -19,6 +19,8 @@ export type CreateServerRequest = S["CreateServerRequest"];
 export type UpdateServerRequest = S["UpdateServerRequest"];
 export type SetProxyPortsRequest = S["SetProxyPortsRequest"];
 export type ProxyPorts = S["ProxyPortsDto"];
+export type PortTakeover = S["PortTakeoverDto"];
+export type PreparedTakeover = S["PrepareTakeoverDto"];
 
 export type ServerHealth = S["ServerHealthResponse"];
 export type Axis = S["AxisResponse"];

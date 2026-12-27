@@ -20,6 +20,8 @@ import type {
   ServerCapacity,
   ServerHealth,
   ServerPage,
+  PortTakeover,
+  PreparedTakeover,
   ProxyPorts,
   SetProxyPortsRequest,
   UpdateServerRequest,
@@ -88,6 +90,13 @@ export function createServersApi(client: ApiClient) {
     updateAgent: (id: string) => client.post<Job>(`${base(id)}/agent/update`),
 
     /** Moves the server's proxy to other host ports: applied on the server first, saved only when it worked. */
+    /** Taking ports 80 and 443 over from Coolify's proxy, and giving them back (ADR 0021). */
+    takeover: {
+      get: (id: string, o: Signal = {}) => client.get<PortTakeover>(`${base(id)}/proxy/takeover`, o),
+      prepare: (id: string) => client.post<PreparedTakeover>(`${base(id)}/proxy/takeover/prepare`, {}),
+      start: (id: string, leaveSites = false) => client.post<Job>(`${base(id)}/proxy/takeover`, { leaveSites }),
+      revert: (id: string) => client.post<Job>(`${base(id)}/proxy/takeover/revert`, {}),
+    },
     setProxyPorts: (id: string, body: SetProxyPortsRequest) => client.put<ProxyPorts>(`${base(id)}/proxy/ports`, body),
 
     /** Cores, memory and disk of every server, what is reserved on it and how much is left. */
