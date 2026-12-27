@@ -806,6 +806,15 @@ func (s *SDK) VolumeList(ctx context.Context, labelFilters []string) ([]*agentv1
 	return out, nil
 }
 
+func (s *SDK) ContainerCopyFrom(ctx context.Context, ref, path string) (io.ReadCloser, error) {
+	r, _, err := s.cli.CopyFromContainer(ctx, ref, path)
+	return r, mapErr(err)
+}
+
+func (s *SDK) ContainerCopyTo(ctx context.Context, ref, dir string, tar io.Reader) error {
+	return mapErr(s.cli.CopyToContainer(ctx, ref, dir, tar, container.CopyToContainerOptions{}))
+}
+
 // VolumeSizes measures the volumes of the local driver. Docker walks through their files for it.
 func (s *SDK) VolumeSizes(ctx context.Context) (map[string]int64, error) {
 	usage, err := s.cli.DiskUsage(ctx, types.DiskUsageOptions{Types: []types.DiskUsageObject{types.VolumeObject}})

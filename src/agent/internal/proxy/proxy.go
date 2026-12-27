@@ -10,11 +10,14 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 
 	agentv1 "github.com/mihaim21/aethera-forge/agent/gen/aethera/agent/v1"
@@ -54,6 +57,14 @@ type Manager struct {
 	Dir string
 	// PortInUse reports whether something on this host listens on a TCP port (nil = try to listen on it).
 	PortInUse func(port uint32) bool
+	// Redirect keeps visitors served while the ports change hands; nil = this agent cannot take ports over.
+	Redirect Redirector
+	// Timing and Ask are for tests; empty and nil mean the real ones.
+	Timing Timing
+	Ask    func(ctx context.Context, ip netip.Addr, site *agentv1.ProxySite) siteAnswer
+
+	// One change at a time: a deployment ensures the proxy too, and must not find it between two ports.
+	mu sync.Mutex
 }
 
 // ports are the host ports the proxy is published on.
@@ -93,8 +104,14 @@ func portsOf(c *agentv1.ContainerInfo) ports {
 	return ports{uint32(hp), uint32(sp)}
 }
 
-// Ensure creates or updates the proxy container so that it runs the given configuration.
-func (m *Manager) Ensure(ctx context.Context, req *agentv1.ProxyEnsure) (*agentv1.ProxyEnsureResult, error) {
+// ensurePlan is a checked request.
+type ensurePlan struct {
+	ref, network, sum string
+	want              ports
+	res               *agentv1.ProxyEnsureResult
+}
+
+func (m *Manager) plan(req *agentv1.ProxyEnsure) (*ensurePlan, error) {
 	if p := req.GetProvider(); p != "" && p != "traefik" {
 		return nil, fmt.Errorf("unsupported proxy provider %q", p)
 	}
@@ -110,11 +127,65 @@ func (m *Manager) Ensure(ctx context.Context, req *agentv1.ProxyEnsure) (*agentv
 	if err != nil {
 		return nil, err
 	}
-	network := orDefault(req.GetNetwork(), DefaultNetwork)
-	sum := sha256.Sum256(req.GetConfig())
-	sumHex := hex.EncodeToString(sum[:])
-	ref := image + ":" + version
-	res := &agentv1.ProxyEnsureResult{Provider: "traefik", Version: version, ConfigSha256: sumHex}
+	sum := sumOf(req.GetConfig())
+	return &ensurePlan{
+		ref: image + ":" + version, network: orDefault(req.GetNetwork(), DefaultNetwork), sum: sum, want: want,
+		res: &agentv1.ProxyEnsureResult{Provider: "traefik", Version: version, ConfigSha256: sum},
+	}, nil
+}
+
+func sumOf(config []byte) string {
+	sum := sha256.Sum256(config)
+	return hex.EncodeToString(sum[:])
+}
+
+func (m *Manager) configPath() string { return filepath.Join(m.Dir, "traefik.yml") }
+func (m *Manager) dynamicDir() string { return filepath.Join(m.Dir, "dynamic") }
+
+// config is what the proxy container reads.
+type config struct{ config, dynamic []byte }
+
+// saved reads the configuration in use; empty before the first one.
+func (m *Manager) saved() (config, error) {
+	read := func(path string) ([]byte, error) {
+		b, err := os.ReadFile(path)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return b, err
+	}
+	var c config
+	var err error
+	if c.config, err = read(m.configPath()); err != nil {
+		return c, err
+	}
+	c.dynamic, err = read(filepath.Join(m.dynamicDir(), dynamicFile))
+	return c, err
+}
+
+func (m *Manager) save(c config) error {
+	if err := os.WriteFile(m.configPath(), c.config, 0o600); err != nil {
+		return err
+	}
+	_, err := writeDynamic(m.dynamicDir(), c.dynamic)
+	return err
+}
+
+// Ensure creates or updates the proxy container so that it runs the given configuration.
+func (m *Manager) Ensure(ctx context.Context, req *agentv1.ProxyEnsure) (*agentv1.ProxyEnsureResult, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := os.MkdirAll(m.Dir, 0o700); err != nil {
+		return nil, err
+	}
+	if req.GetTakeover() != nil {
+		return m.takeover(ctx, req)
+	}
+	p, err := m.plan(req)
+	if err != nil {
+		return nil, err
+	}
+	want, network, sumHex, ref, res := p.want, p.network, p.sum, p.ref, p.res
 
 	existing, err := m.Docker.ContainerInspect(ctx, ContainerName, false)
 	if err != nil && !errors.Is(err, docker.ErrNotFound) {
@@ -131,10 +202,7 @@ func (m *Manager) Ensure(ctx context.Context, req *agentv1.ProxyEnsure) (*agentv
 		return nil, err
 	}
 
-	cfgPath := filepath.Join(m.Dir, "traefik.yml")
-	if err := os.MkdirAll(m.Dir, 0o700); err != nil {
-		return nil, err
-	}
+	cfgPath := m.configPath()
 	if cur, err := os.ReadFile(cfgPath); err != nil || string(cur) != string(req.GetConfig()) {
 		if err := os.WriteFile(cfgPath, req.GetConfig(), 0o600); err != nil {
 			return nil, err
@@ -142,7 +210,7 @@ func (m *Manager) Ensure(ctx context.Context, req *agentv1.ProxyEnsure) (*agentv
 		res.Changed = true
 	}
 	// The dynamic file is not part of the config hash: Traefik reloads it by itself, the container stays.
-	dynChanged, err := writeDynamic(filepath.Join(m.Dir, "dynamic"), req.GetDynamicConfig())
+	dynChanged, err := writeDynamic(m.dynamicDir(), req.GetDynamicConfig())
 	if err != nil {
 		return nil, err
 	}
@@ -179,7 +247,7 @@ func (m *Manager) Ensure(ctx context.Context, req *agentv1.ProxyEnsure) (*agentv
 		}
 	}
 	run := func(p ports) (string, error) {
-		id, _, err := m.Docker.ContainerCreate(ctx, Spec(ref, cfgPath, filepath.Join(m.Dir, "dynamic"), network, sumHex, p, req.GetEnv()))
+		id, _, err := m.Docker.ContainerCreate(ctx, Spec(ref, cfgPath, m.dynamicDir(), network, sumHex, p, req.GetEnv()))
 		if err != nil {
 			return "", err
 		}
@@ -201,8 +269,8 @@ func (m *Manager) Ensure(ctx context.Context, req *agentv1.ProxyEnsure) (*agentv
 	return res, nil
 }
 
-// checkPorts refuses ports held by something other than the proxy itself, naming the container when it is one.
-func (m *Manager) checkPorts(ctx context.Context, want ports, own *agentv1.ContainerInfo) error {
+// checkPorts refuses ports held by something other than the proxy itself and the containers in leaving, naming the container when it is one.
+func (m *Manager) checkPorts(ctx context.Context, want ports, own *agentv1.ContainerInfo, leaving ...string) error {
 	var mine ports
 	if own.GetState() == agentv1.ContainerState_CONTAINER_STATE_RUNNING {
 		mine = portsOf(own)
@@ -222,17 +290,23 @@ func (m *Manager) checkPorts(ctx context.Context, want ports, own *agentv1.Conta
 		if mine.has(port) {
 			continue
 		}
+		freed := false
 		for _, c := range list {
-			if strings.TrimPrefix(c.GetName(), "/") == ContainerName {
+			name := strings.TrimPrefix(c.GetName(), "/")
+			if name == ContainerName {
 				continue
 			}
 			for _, pm := range c.GetPorts() {
 				if pm.GetHostPort() == port && pm.GetProtocol() != agentv1.PortProtocol_PORT_PROTOCOL_UDP {
-					return fmt.Errorf("%w: port %d is used by the container %s; choose other proxy ports for this server", docker.ErrConflict, port, strings.TrimPrefix(c.GetName(), "/"))
+					if slices.Contains(leaving, name) {
+						freed = true
+						continue
+					}
+					return fmt.Errorf("%w: port %d is used by the container %s; choose other proxy ports for this server", docker.ErrConflict, port, name)
 				}
 			}
 		}
-		if inUse(port) {
+		if !freed && inUse(port) {
 			return fmt.Errorf("%w: port %d is used by another program on this server; choose other proxy ports for this server", docker.ErrConflict, port)
 		}
 	}

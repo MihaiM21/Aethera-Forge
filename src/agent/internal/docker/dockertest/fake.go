@@ -3,6 +3,7 @@
 package dockertest
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -34,6 +35,7 @@ type Fake struct {
 	Volumes     map[string]*agentv1.VolumeInfo
 	Networks    map[string]*agentv1.NetworkInfo // key: name
 	VolumeBytes map[string]int64                // key: name; what VolumeSizes measures
+	Files       map[string][]byte // see ContainerCopyFrom
 	Calls       []string
 	Created     []*agentv1.ContainerSpec
 	PullAuths   []*agentv1.RegistryAuth
@@ -205,6 +207,9 @@ func (f *Fake) ContainerCreate(_ context.Context, spec *agentv1.ContainerSpec) (
 	f.Containers[id] = &agentv1.ContainerInfo{
 		Id: id, Name: spec.GetName(), Image: spec.GetImage(), State: agentv1.ContainerState_CONTAINER_STATE_CREATED,
 		CreatedAt: timestamppb.Now(), Labels: spec.GetLabels(), Ports: spec.GetPorts(),
+	}
+	for _, n := range spec.GetNetworks() {
+		f.Containers[id].Networks = append(f.Containers[id].Networks, &agentv1.ContainerNetworkInfo{Network: n.GetNetwork(), IpAddress: fmt.Sprintf("10.9.0.%d", f.nextID)})
 	}
 	f.Created = append(f.Created, proto.Clone(spec).(*agentv1.ContainerSpec))
 	return id, nil, nil
@@ -392,6 +397,41 @@ func (f *Fake) VolumeList(context.Context, []string) ([]*agentv1.VolumeInfo, err
 		out = append(out, proto.Clone(v).(*agentv1.VolumeInfo))
 	}
 	return out, nil
+}
+
+// ContainerCopyFrom answers with Files[<name of the container>:<path>].
+func (f *Fake) ContainerCopyFrom(_ context.Context, ref, path string) (io.ReadCloser, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c := f.find(ref)
+	if c == nil {
+		return nil, fmt.Errorf("%w: container %s", docker.ErrNotFound, ref)
+	}
+	b, ok := f.Files[c.GetName()+":"+path]
+	if !ok {
+		return nil, fmt.Errorf("%w: %s", docker.ErrNotFound, path)
+	}
+	return io.NopCloser(bytes.NewReader(b)), nil
+}
+
+// ContainerCopyTo stores the tar as Files[<name of the container>:<dir>].
+func (f *Fake) ContainerCopyTo(_ context.Context, ref, dir string, tar io.Reader) error {
+	b, err := io.ReadAll(tar)
+	if err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c := f.find(ref)
+	if c == nil {
+		return fmt.Errorf("%w: container %s", docker.ErrNotFound, ref)
+	}
+	f.call("ContainerCopyTo %s %s", c.GetName(), dir)
+	if f.Files == nil {
+		f.Files = map[string][]byte{}
+	}
+	f.Files[c.GetName()+":"+dir] = b
+	return nil
 }
 
 // VolumeSizes answers with VolumeBytes.

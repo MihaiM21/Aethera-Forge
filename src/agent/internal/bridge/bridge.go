@@ -27,8 +27,11 @@ type Config struct {
 	// HealthPort answers 200 to every request. The other platform's copies have nothing there, which is how its proxy tells them apart.
 	HealthPort int
 	// Hold is how long a connection waits for a target that does not answer yet, until the first one reached it. An application whose data is
-	// being copied has no container to answer: its visitors wait instead of getting an error. Afterwards a target that is down is refused at once.
+	// being copied has no container to answer: its visitors wait instead of getting an error.
 	Hold time.Duration
+	// Grace is the same for a target that was there before: a deployment that replaces its container takes it away for a moment. Shorter, because
+	// it may also be down for good.
+	Grace time.Duration
 	// Drain is how long open connections may finish after a stop.
 	Drain time.Duration
 	// Listen opens a listener (tests).
@@ -40,7 +43,7 @@ const (
 	// holdRetry is how often a held connection tries the target again.
 	holdRetry = 250 * time.Millisecond
 	// holdBuffer is how much of a request is read while it is held.
-	holdBuffer = 16 << 10
+	holdBuffer = 8 << 10
 )
 
 // ServedPath of the health port answers 200 once a connection reached the target, 503 before.
@@ -122,7 +125,7 @@ func Run(ctx context.Context, cfg Config) error {
 				open.Add(1)
 				go func() {
 					defer open.Done()
-					forward(conns, c, target, cfg.Hold, &served)
+					forward(conns, c, target, cfg.Hold, cfg.Grace, &served)
 				}()
 			}
 		}()
@@ -139,14 +142,18 @@ func Run(ctx context.Context, cfg Config) error {
 	return nil
 }
 
-func forward(ctx context.Context, client net.Conn, target string, hold time.Duration, served *atomic.Int64) {
+func forward(ctx context.Context, client net.Conn, target string, hold, grace time.Duration, served *atomic.Int64) {
 	defer client.Close()
 	// Every address of the name is tried in turn: during a deployment it stands for the old and the new container.
 	d := net.Dialer{Timeout: dialTimeout}
 	server, err := d.DialContext(ctx, "tcp", target)
 	var early []byte
-	for deadline := time.Now().Add(hold); err != nil; server, err = d.DialContext(ctx, "tcp", target) {
-		if ctx.Err() != nil || served.Load() > 0 || time.Now().After(deadline) {
+	for start := time.Now(); err != nil; server, err = d.DialContext(ctx, "tcp", target) {
+		patience := hold
+		if served.Load() > 0 {
+			patience = grace
+		}
+		if ctx.Err() != nil || time.Since(start) >= patience {
 			return
 		}
 		var gone bool

@@ -196,6 +196,55 @@ func TestConfigIsChecked(t *testing.T) {
 	}
 }
 
+// A deployment takes the container away and brings another: whoever comes in between waits, but not for long.
+func TestGraceCoversTheReplacementOfTheTarget(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := l.Addr().(*net.TCPAddr).Port
+	answer := func(l net.Listener) {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			fmt.Fprint(c, "ok\n")
+			c.Close()
+		}
+	}
+	go answer(l)
+	addr, _, _ := start(t, Config{Ports: []int{port}, Target: "127.0.0.1", Grace: 1500 * time.Millisecond, Drain: time.Second})
+	ask := func() (string, time.Duration) {
+		start := time.Now()
+		c, err := net.Dial("tcp", addr[port])
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		_ = c.SetReadDeadline(time.Now().Add(6 * time.Second))
+		b, _ := io.ReadAll(c)
+		return string(b), time.Since(start)
+	}
+	if got, _ := ask(); got != "ok\n" {
+		t.Fatalf("got %q", got)
+	}
+	l.Close()
+	time.AfterFunc(600*time.Millisecond, func() {
+		if l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port)); err == nil {
+			go answer(l)
+			time.AfterFunc(800*time.Millisecond, func() { l.Close() })
+		}
+	})
+	if got, _ := ask(); got != "ok\n" {
+		t.Fatalf("got %q while the target was replaced", got)
+	}
+	time.Sleep(time.Second)
+	if got, took := ask(); got != "" || took < time.Second || took > 5*time.Second {
+		t.Fatalf("got %q after %s from a target that is gone", got, took)
+	}
+}
+
 // A request that arrives before the application exists is answered once it does, one whose sender left is dropped, and once the application
 // was there its absence is an error again.
 func TestHoldsConnectionsUntilTheTargetIsThere(t *testing.T) {
@@ -246,6 +295,7 @@ func TestHoldsConnectionsUntilTheTargetIsThere(t *testing.T) {
 		t.Fatal("only the request of the client that waited may arrive")
 	}
 
+	// The application goes away. Without a grace its absence is an error at once.
 	l.Close()
 	late := dial("late\n")
 	defer late.Close()

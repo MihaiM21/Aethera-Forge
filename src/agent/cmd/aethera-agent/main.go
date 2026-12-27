@@ -53,6 +53,7 @@ func runBridge(args []string, stderr io.Writer) int {
 	ports := fs.String("ports", "", "comma-separated ports, each forwarded to the same port of the target")
 	health := fs.Int("health-port", 0, "port that answers 200 to every request")
 	hold := fs.Duration("hold", 0, "how long a connection waits for a target that was never reached yet")
+	grace := fs.Duration("grace", 0, "how long a connection waits for a target that was reached before")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -63,7 +64,7 @@ func runBridge(args []string, stderr io.Writer) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := bridge.Run(ctx, bridge.Config{Ports: list, Target: *target, HealthPort: *health, Hold: *hold, Drain: 25 * time.Second}); err != nil {
+	if err := bridge.Run(ctx, bridge.Config{Ports: list, Target: *target, HealthPort: *health, Hold: *hold, Grace: *grace, Drain: 25 * time.Second}); err != nil {
 		fmt.Fprintln(stderr, "bridge:", err)
 		return 1
 	}

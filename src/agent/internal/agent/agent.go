@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/netip"
 	"path/filepath"
+	"runtime"
 	"slices"
 
 	"sync"
@@ -36,6 +37,7 @@ import (
 	"github.com/mihaim21/aethera-forge/agent/internal/pki"
 	"github.com/mihaim21/aethera-forge/agent/internal/policy"
 	"github.com/mihaim21/aethera-forge/agent/internal/proxy"
+	"github.com/mihaim21/aethera-forge/agent/internal/redirect"
 	"github.com/mihaim21/aethera-forge/agent/internal/selfupdate"
 	"github.com/mihaim21/aethera-forge/agent/internal/state"
 	"github.com/mihaim21/aethera-forge/agent/internal/terminal"
@@ -247,6 +249,9 @@ func (a *Agent) Run(ctx context.Context) error {
 		}
 		a.deps.Compose = &compose.Service{Runner: runner, Dir: a.o.Dir.ProjectsPath(), Binds: a.pol}
 		a.deps.Proxy = &proxy.Manager{Docker: a.o.Docker, Dir: filepath.Join(work, "proxy")}
+		if runtime.GOOS == "linux" {
+			a.deps.Proxy.Redirect = redirect.Host{}
+		}
 	}
 	a.wireR1(a.deps)
 	a.wireR2(a.deps)
