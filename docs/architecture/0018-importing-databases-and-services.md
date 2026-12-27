@@ -40,8 +40,8 @@ password or compose file is missing is skipped with that reason, not created hal
 
 - Connection strings that came along keep working, before and after the database itself moves.
 - For the same reason two databases can answer to one name: an imported one that was deployed, and the Coolify container if it is attached to
-  the environment's network. The import says not to deploy a database before its data is moved, and the step that moves it has to detach the
-  old one first.
+  the environment's network. While Coolify's copy runs and has the data, the one here does not get the name
+  ([ADR 0020](0020-moving-data-from-coolify.md)).
 - A compose file in a repository is not changed, so the host ports it publishes are. Such an application cannot be deployed next to its
   Coolify copy yet.
 - Storages and scheduled tasks come from newer parts of Coolify's API. An older version answers 404; the usual data path of the engine is

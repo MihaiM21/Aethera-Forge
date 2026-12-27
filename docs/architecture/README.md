@@ -77,6 +77,7 @@ Dependency direction in the control plane: `Api -> Infrastructure, Engine -> Dom
 | [0017](0017-side-by-side-with-another-proxy.md) | Running next to another platform on the same server: the proxy's and the UI's host ports, and taking 80 and 443 over |
 | [0018](0018-importing-databases-and-services.md) | Importing databases, one-click services, volumes and scheduled tasks from Coolify, and the former host names they keep |
 | [0019](0019-moving-applications-one-by-one.md) | Moving the visitors of one application from Coolify to Aethera and back without an interruption, while Coolify's proxy keeps ports 80 and 443 |
+| [0020](0020-moving-data-from-coolify.md) | Moving databases and volumes from Coolify with their data, name and port: the stop, the archive, the way back |
 
 ## Guides
 

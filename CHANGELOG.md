@@ -4,7 +4,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
-Database migrations `AddServerProxyPorts`, `AddWorkloadImportSource` and `AddComposePublishPorts`. Update the control plane and the agents together: an older agent keeps its proxy on 80 and 443.
+Database migrations `AddServerProxyPorts`, `AddWorkloadImportSource`, `AddComposePublishPorts` and `AddWorkloadDataMove`. Update the control plane and the agents together: an older agent keeps its proxy on 80 and 443.
 
 ### Added
 - **Install next to Coolify (or any other proxy) on the same server.** The installer finds taken ports and chooses free ones for the UI and for Aethera's proxy. When the other platform is gone, *Servers > Settings > Proxy ports* takes 80 and 443 over; a port that is still held is refused, with the name of the container, and nothing changes (`PUT /api/v1/servers/{id}/proxy/ports`, ADR 0017).
@@ -13,6 +13,7 @@ Database migrations `AddServerProxyPorts`, `AddWorkloadImportSource` and `AddCom
 - **The Coolify import covers databases, one-click services, volumes and scheduled tasks.** Databases keep their image, user and password; services become compose applications; everything still answers to the host name it had in Coolify, so connection strings stay as they are. Volumes come over empty and scheduled tasks switched off. What was imported before is marked and not imported twice (ADR 0018).
 
 - **Move applications from Coolify one at a time, without an interruption** (application > Overview > *Move from Coolify*, administrators; `/api/v1/applications/{id}/handover`). Coolify's proxy passes the visitors on, the old copy is stopped last and kept, and *Back to Coolify* undoes it. An application that does not work here is refused or goes back by itself. Needs Coolify with Caddy on the same server (ADR 0019).
+- **Move databases and volumes from Coolify with their data** (service or application > Overview > *Move from Coolify*). Coolify's copy is stopped, its volumes are archived and unpacked here, and the database starts under the same host name and on the same port. Visitors of an application with files wait meanwhile instead of getting an error. Coolify's volumes are only read; a move that does not work starts its copy again, and *Back to Coolify* does so later (`/api/v1/services/{id}/handover`, ADR 0020).
 - An imported application reaches the databases that still run in Coolify under the names in its variables.
 - **Publish the host ports the file asks for** (compose applications > Build): off lets a compose file from a repository run while something else holds its ports. Off for applications imported from Coolify.
 
@@ -21,6 +22,7 @@ Database migrations `AddServerProxyPorts`, `AddWorkloadImportSource` and `AddCom
 - The proxy's image is pulled before the running proxy is replaced, so a registry that is down no longer takes the sites offline.
 
 ### Fixed
+- **Environments and workloads created within the same minute could share a network or a container name.** Names were made of the part of the id that is the time, so an import could connect production with development, or let one application replace another of the same name. New ones get random ids. Existing ones keep theirs: if two environments of an installation share a network (`docker network ls`), create one of them anew.
 - Running the installer again without `--http-port` or `--grpc-port` put those ports back to 8080 and 9443.
 
 ## [0.4.0] - 2026-12-26

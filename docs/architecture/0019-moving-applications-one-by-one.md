@@ -47,8 +47,8 @@ them to the environment's network, without a restart. A database that already ru
 **Host ports of a compose file can be left unpublished** (`compose.publishPorts`, off for imported applications). Coolify's copy holds them, and
 a file in a repository cannot be edited for the move.
 
-**What is refused:** an application that is not deployed here, one without visitors, and one whose Coolify copy keeps data in volumes, unless the
-administrator chooses to leave that data behind.
+**What is refused:** an application that is not deployed here, and one without visitors or data. One whose Coolify copy keeps data in volumes is
+moved together with it ([ADR 0020](0020-moving-data-from-coolify.md)).
 
 ## Consequences
 

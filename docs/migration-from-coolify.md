@@ -29,7 +29,7 @@ In Coolify, write down for every resource: the repository and branch (or image a
 
 Decide the cut-over order: databases last (they hold state), stateless applications first.
 
-Applications, one-click services and databases can be imported (next but one section), so for them this inventory is a check list. Their data is not: section 3.
+Applications, one-click services and databases can be imported (next but one section), so for them this inventory is a check list. Their data moves in its own step.
 
 ## 1. Install Aethera on the new server
 
@@ -63,11 +63,11 @@ Settings > Import (administrators) reads Coolify's API and creates what you choo
 2. In Aethera, enter Coolify's address and the token and press *Look at Coolify*. Nothing changes yet: you get everything it holds, what each one will become, and a warning for every setting that cannot be carried over. On the same server, use the server's address (`http://<server ip>:8000`), not `localhost`.
 3. Take off what you do not want, choose the server, and import. **Nothing is deployed, automatic deploys are off and scheduled tasks are switched off**, so Coolify keeps serving and nothing runs twice.
 
-**Former names keep working.** Coolify's applications reach a database by its identifier (`postgres://...@nca1exampledatabase00001:5432/app`). An imported database, service or application still answers to that name inside its environment, so connection strings do not have to change. It works only inside the same environment, like every service name.
+**Former names keep working.** Coolify's applications reach a database by its identifier (`postgres://...@nca1exampledatabase00001:5432/app`). An imported database, service or application still answers to that name inside its environment, so connection strings do not have to change. It works inside the same environment, like every service name. On the server Coolify is on, a deployment also connects an application to a database it names in another environment.
 
-**Volumes come over empty.** Move the data (section 3) before you deploy an imported database: applications that use the former name would otherwise find an empty one.
+**Volumes come over empty.** On the same server, do not deploy an imported database: move it with its data (below). Between two servers, copy the data yourself (section 3).
 
-**Host ports are left out** unless you tick *Publish the same ports*, because Coolify holds them on the same server. Databases are always imported closed, also those Coolify opens to the internet: publish the port afterwards if something outside really connects to it. For a compose application this is the switch *Publish the host ports the file asks for* in its Build tab; the file itself is not changed.
+**Host ports are left out** unless you tick *Publish the same ports*, because Coolify holds them on the same server. Databases are always imported closed, also those Coolify opens to the internet; moving one with its data opens the same port, if you leave that ticked. For a compose application this is the switch *Publish the host ports the file asks for* in its Build tab; the file itself is not changed.
 
 ## Move the applications one by one (same server, Coolify with Caddy)
 
@@ -79,9 +79,32 @@ While Coolify's proxy keeps ports 80 and 443, each imported application can take
 4. **Switch off automatic deployments** of that application in Coolify. A push would start the old copy again: it gets no visitors, but it runs.
 5. If something is wrong later, *Back to Coolify* starts the old copy and gives it its visitors back. Data that was written meanwhile stays in the database both use.
 
-An application that keeps files in Coolify volumes is held back until you decide: its data is not here. Coolify with Traefik cannot do this; there the applications move together, at the end.
+Coolify with Traefik cannot do this; there the applications move together, at the end.
 
-Not imported, so set them up by hand (the steps below): data, host folders and files mounted from Coolify, custom database configuration files, TLS of databases, backup schedules, deploy keys and private repository access (add a Git credential or connect a GitHub App before the import and pick it there), basic auth, custom labels and docker options, command health checks, and variables Coolify only showed once. Coolify's preview variables are skipped.
+## Move the databases and volumes (same server)
+
+Applications can move before or after the database they use: both find it under the same name wherever it runs ([ADR 0020](architecture/0020-moving-data-from-coolify.md)).
+
+1. **Choose a quiet moment.** The database is stopped while its data is copied. The page shows how large it is, and the free space on the server has to be about twice that. Applications that use it get errors meanwhile and must be able to connect again; most do.
+2. **Move:** service > Overview > *Move from Coolify* > *Switch to Aethera*. Do not deploy it first, that is part of it. *Keep port ... open* publishes the port Coolify opens now, so that programs on your computer go on working. Who may use it is decided by your firewall, as before.
+3. **Look at the applications that use it.** If something is wrong, *Back to Coolify* starts the old database on the data it had. What was written in Aethera since then stays in Aethera.
+4. **Do not start the old one in Coolify again.** Two databases would answer to one name.
+5. **Set up backups** for the database here ([backups.md](backups.md)).
+
+An application with volumes (uploads, a compose file with its own database) moves the same way, with its own *Switch to Aethera*, after it was deployed here once. Visitors wait while the data is copied and then get their page. Behind Cloudflare they get an error after 100 seconds, so take *Copy its data* off and copy by hand if there is a lot.
+
+What cannot be moved: folders of the server that Coolify mounts, and a Redis that keeps snapshots only (the page says what to do).
+
+**The archives.** Every copy leaves an encrypted archive in `/var/lib/aethera/backups/coolify/<name>/`. Coolify's own volumes are not changed either. To get at the files of an archive:
+
+```bash
+sudo aethera backup-decrypt /var/lib/aethera/backups/coolify/<name>/<file>.tar.gz.aeb /root/data.tar.gz
+tar tzf /root/data.tar.gz | head
+```
+
+Delete them when everything has worked for a while; they are not removed automatically.
+
+Not imported, so set them up by hand (the steps below): host folders and files mounted from Coolify, custom database configuration files, TLS of databases, backup schedules, deploy keys and private repository access (add a Git credential or connect a GitHub App before the import and pick it there), basic auth, custom labels and docker options, command health checks, and variables Coolify only showed once. Coolify's preview variables are skipped.
 
 Variables whose names look like passwords, tokens or keys become secrets. Check them. Replace a database host name only when that database was not imported. Domains are left out unless you tick *Add the domains too*: do that only once DNS points at Aethera or a DNS provider is set up (see Cloudflare below).
 
@@ -108,6 +131,8 @@ Things Coolify does that you may rely on and that need a decision:
 - **Prometheus configuration**: the template starts Prometheus with its default configuration. Mount your `prometheus.yml` (a bind mount of a file you place on the server, administrator role) or edit the service's command. Bind mounts are only allowed **under `/var/lib/aethera`** on the server (for example `/var/lib/aethera/prometheus/prometheus.yml`); any other host path is refused when the deployment starts; Grafana's data sources and dashboards are in its volume, so copy that volume (below) rather than rebuilding them.
 
 ## 3. Copy the data (the cut-over window)
+
+This is for two servers. On the same server, *Move the databases and volumes* above does it.
 
 Do a **rehearsal** with a copy first, to know how long it takes, then repeat it for real. For each stateful service, stop writes (stop the applications that use it in Coolify, or put them in maintenance), copy, restore, start the Aethera applications.
 
