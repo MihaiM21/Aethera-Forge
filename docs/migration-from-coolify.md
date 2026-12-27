@@ -67,7 +67,19 @@ Settings > Import (administrators) reads Coolify's API and creates what you choo
 
 **Volumes come over empty.** Move the data (section 3) before you deploy an imported database: applications that use the former name would otherwise find an empty one.
 
-**Host ports are left out** unless you tick *Publish the same ports*, because Coolify holds them on the same server. Databases are always imported closed, also those Coolify opens to the internet: publish the port afterwards if something outside really connects to it. A compose file in your repository is used as it is, so an application whose file publishes ports can only be deployed after its Coolify copy is stopped.
+**Host ports are left out** unless you tick *Publish the same ports*, because Coolify holds them on the same server. Databases are always imported closed, also those Coolify opens to the internet: publish the port afterwards if something outside really connects to it. For a compose application this is the switch *Publish the host ports the file asks for* in its Build tab; the file itself is not changed.
+
+## Move the applications one by one (same server, Coolify with Caddy)
+
+While Coolify's proxy keeps ports 80 and 443, each imported application can take its visitors over by itself, without an interruption ([ADR 0019](architecture/0019-moving-applications-one-by-one.md)). DNS and certificates do not change.
+
+1. **Deploy it in Aethera.** Coolify's copy keeps serving. A database that is still in Coolify is reached under the name the variables already have; the deployment log says what was connected. From now on background jobs run in both copies, so do not wait long with the next step.
+2. **Test it** on Aethera's proxy port (above).
+3. **Switch:** Overview > *Move from Coolify* > *Switch to Aethera*. The application here is asked first, then the visitors move, then the Coolify copy is stopped. If the site does not work from here, everything goes back by itself.
+4. **Switch off automatic deployments** of that application in Coolify. A push would start the old copy again: it gets no visitors, but it runs.
+5. If something is wrong later, *Back to Coolify* starts the old copy and gives it its visitors back. Data that was written meanwhile stays in the database both use.
+
+An application that keeps files in Coolify volumes is held back until you decide: its data is not here. Coolify with Traefik cannot do this; there the applications move together, at the end.
 
 Not imported, so set them up by hand (the steps below): data, host folders and files mounted from Coolify, custom database configuration files, TLS of databases, backup schedules, deploy keys and private repository access (add a Git credential or connect a GitHub App before the import and pick it there), basic auth, custom labels and docker options, command health checks, and variables Coolify only showed once. Coolify's preview variables are skipped.
 

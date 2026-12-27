@@ -48,6 +48,8 @@ services:
       ConnectionStrings__Redis: redis:6379
       # What agents dial and what the gRPC server certificate names: a hostname or IP slave servers can reach.
       Aethera__Agents__PublicEndpoint: ${AETHERA_PUBLIC_HOST:?set by install.sh}:${AETHERA_GRPC_PORT:-9443}
+      # The image of a handover's forwarder (ADR 0019): the agent's, which this machine has already.
+      Aethera__Agents__Image: ${AETHERA_AGENT_IMAGE:-ghcr.io/mihaim21/aethera-forge/agent}:${AETHERA_VERSION:-latest}
       # Connect this machine's agent container as the "local" server once the first owner has registered (false: only Servers > Use this machine).
       Aethera__Agents__AutoLocalServer: ${AETHERA_AUTO_LOCAL_SERVER:-true}
       # AES-256 key (base64, 32 bytes) that encrypts secrets and the internal CA key. Losing it makes stored secrets unreadable.

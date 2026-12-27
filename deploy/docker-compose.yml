@@ -48,6 +48,8 @@ services:
       ConnectionStrings__Redis: redis:6379
       # What agents dial and what the gRPC server certificate names: a hostname/IP slaves can reach.
       Aethera__Agents__PublicEndpoint: ${AETHERA_PUBLIC_HOST:-localhost}:${AETHERA_GRPC_PORT:-9443}
+      # The image of a handover's forwarder (ADR 0019): the agent built below.
+      Aethera__Agents__Image: aethera/agent:local
       # Connect this machine's agent container as the "local" server once the first owner has registered (false: only Servers > Use this machine).
       Aethera__Agents__AutoLocalServer: ${AETHERA_AUTO_LOCAL_SERVER:-true}
       # The address the UI is opened at, for links in emails and notifications (empty: the notifications code falls back to AETHERA_DOMAIN).

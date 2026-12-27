@@ -4,13 +4,17 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
-Database migrations `AddServerProxyPorts` and `AddWorkloadImportSource`. Update the control plane and the agents together: an older agent keeps its proxy on 80 and 443.
+Database migrations `AddServerProxyPorts`, `AddWorkloadImportSource` and `AddComposePublishPorts`. Update the control plane and the agents together: an older agent keeps its proxy on 80 and 443.
 
 ### Added
 - **Install next to Coolify (or any other proxy) on the same server.** The installer finds taken ports and chooses free ones for the UI and for Aethera's proxy. When the other platform is gone, *Servers > Settings > Proxy ports* takes 80 and 443 over; a port that is still held is refused, with the name of the container, and nothing changes (`PUT /api/v1/servers/{id}/proxy/ports`, ADR 0017).
 - **Change the port of the UI** in Settings > System, or with `aethera port <n>` on the host. The port is checked first, and the old one comes back when the control plane does not start on the new one.
 
 - **The Coolify import covers databases, one-click services, volumes and scheduled tasks.** Databases keep their image, user and password; services become compose applications; everything still answers to the host name it had in Coolify, so connection strings stay as they are. Volumes come over empty and scheduled tasks switched off. What was imported before is marked and not imported twice (ADR 0018).
+
+- **Move applications from Coolify one at a time, without an interruption** (application > Overview > *Move from Coolify*, administrators; `/api/v1/applications/{id}/handover`). Coolify's proxy passes the visitors on, the old copy is stopped last and kept, and *Back to Coolify* undoes it. An application that does not work here is refused or goes back by itself. Needs Coolify with Caddy on the same server (ADR 0019).
+- An imported application reaches the databases that still run in Coolify under the names in its variables.
+- **Publish the host ports the file asks for** (compose applications > Build): off lets a compose file from a repository run while something else holds its ports. Off for applications imported from Coolify.
 
 ### Changed
 - The Coolify import no longer publishes the host ports of applications unless asked to (`includePublishedPorts`), and a port in a Coolify domain (`https://app.example.com:3000`) is used as the container port.
