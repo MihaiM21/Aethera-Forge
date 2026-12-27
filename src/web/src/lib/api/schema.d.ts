@@ -1076,6 +1076,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/applications/{id}/handover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Where the visitors of an imported application go, and what is in the way of moving them */
+        get: operations["getApplicationHandover"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/applications/{id}/handover/switch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send the visitors to Aethera
+         * @description A job. Coolify's proxy first gets one more copy of the site that forwards here, then its own copy leaves the rotation, and only when the site answers from here is that copy stopped (and kept). The site is not interrupted. If the site does not work from here, everything goes back by itself.
+         */
+        post: operations["switchApplicationHandover"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/applications/{id}/handover/revert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send the visitors back to Coolify's copy
+         * @description A job: starts Coolify's containers again, waits until they are healthy and takes the bridge away. The application in Aethera keeps running. Data written here meanwhile stays here.
+         */
+        post: operations["revertApplicationHandover"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/secrets": {
         parameters: {
             query?: never;
@@ -3263,6 +3320,7 @@ export interface components {
             /** Format: uuid */
             buildServerId?: null | string;
             warnings?: null | string[];
+            importedFrom?: null | string;
         };
         /** @enum {unknown} */
         ApplicationSourceKind: "git" | "dockerImage" | "dockerfile" | "compose" | "static" | "nixpacks" | null;
@@ -3578,10 +3636,13 @@ export interface components {
         ComposeSourceRequest: {
             filePath?: null | string;
             inlineContent?: null | string;
+            publishPorts?: null | boolean;
         };
         ComposeSourceResponse: {
             filePath: null | string;
             inlineContent: null | string;
+            /** @default true */
+            publishPorts: boolean;
         };
         ConfirmHostKeyRequest: {
             fingerprint?: null | string;
@@ -4383,6 +4444,14 @@ export interface components {
             code: string;
             message: string;
         };
+        FormerContainerDto: {
+            name: string;
+            service: null | string;
+            image: string;
+            running: boolean;
+            routed: boolean;
+            dataPaths: string[];
+        };
         FreeCapacityResponse: {
             /** Format: double */
             cpuCores: null | number | string;
@@ -4456,6 +4525,17 @@ export interface components {
             gitCredentialId: null | string;
             autoDeploy: boolean;
         };
+        HandoverDto: {
+            state: components["schemas"]["HandoverState"];
+            canSwitch: boolean;
+            blockers: string[];
+            data: null | string;
+            warnings: string[];
+            sites: string[];
+            former: components["schemas"]["FormerContainerDto"][];
+        };
+        /** @enum {unknown} */
+        HandoverState: "coolify" | "aethera" | "unfinished";
         HealthCheckRequest: {
             type?: null | string;
             path?: null | string;
@@ -5898,6 +5978,9 @@ export interface components {
         };
         /** @enum {unknown} */
         StepStatus: "running" | "succeeded" | "failed" | "skipped" | "cancelled";
+        SwitchHandoverRequest: {
+            leaveData?: null | boolean;
+        };
         SystemBackupPolicyResponse: {
             policy: null | components["schemas"]["BackupPolicyResponse"];
             defaultSchedule: string;
@@ -11568,6 +11651,202 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getApplicationHandover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HandoverDto"];
+                };
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    switchApplicationHandover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": null | components["schemas"]["SwitchHandoverRequest"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobDto"];
+                };
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    revertApplicationHandover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobDto"];
+                };
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
             /** @description Unexpected error (internal.error). */

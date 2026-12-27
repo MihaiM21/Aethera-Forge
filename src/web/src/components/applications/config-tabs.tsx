@@ -428,13 +428,14 @@ function ComposeSourceForm(
   const creds = usePolled((signal) => api.gitCredentials.list({ signal }).catch(() => ({ items: [], nextCursor: null })), "compose-creds", { intervalMs: null });
   const { act, save } = usePatch(api, app, p.onSaved);
   const pathInvalid = mode === "repo" && !isRelativePath(path.trim());
+  const [publishPorts, setPublishPorts] = React.useState(app.compose?.publishPorts ?? true);
   return (
     <form
       className="grid max-w-3xl gap-5"
       onSubmit={(e) => {
         e.preventDefault();
         if (mode === "inline") {
-          void save({ compose: { filePath: null, inlineContent: p.compose } });
+          void save({ compose: { filePath: null, inlineContent: p.compose, publishPorts } });
           return;
         }
         void save({
@@ -446,7 +447,7 @@ function ComposeSourceForm(
             autoDeploy: p.autoDeploy,
             gitCredentialId: credentialId || null,
           },
-          compose: { filePath: path.trim(), inlineContent: null },
+          compose: { filePath: path.trim(), inlineContent: null, publishPorts },
         });
       }}
     >
@@ -496,6 +497,13 @@ function ComposeSourceForm(
           {(c) => <Textarea {...c} rows={16} className="font-mono text-xs" value={p.compose} onChange={(e) => p.setCompose(e.target.value)} />}
         </Field>
       )}
+      <label className="flex items-start gap-3 text-sm">
+        <Switch checked={publishPorts} onCheckedChange={setPublishPorts} aria-label="Publish the ports of the file" />
+        <span>
+          Publish the host ports the file asks for
+          <span className="block text-xs text-muted-foreground">Off while something else on the server uses them, such as the copy in Coolify. Domains work either way. Applies with the next deployment.</span>
+        </span>
+      </label>
       <FormError message={act.error} />
       <div><SaveButton pending={act.pending} disabled={mode === "repo" && (!repoUrl.trim() || pathInvalid)} /></div>
     </form>

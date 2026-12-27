@@ -68,6 +68,7 @@ export type Webhook = S["WebhookDto"];
 export type WebhookDelivery = S["WebhookDeliveryDto"];
 export type WebhookSetupRequest = S["WebhookSetupRequest"];
 export type GitCredential = S["GitCredentialResponse"];
+export type Handover = S["HandoverDto"];
 export type CoolifyPreview = S["CoolifyPreviewDto"];
 export type CoolifyImportRequest = S["CoolifyImportRequest"];
 export type CoolifyImport = S["CoolifyImportDto"];

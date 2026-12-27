@@ -8,6 +8,7 @@ import type {
   CoolifyImport,
   CoolifyImportRequest,
   CoolifyPreview,
+  Handover,
   CreateApplicationRequest,
   ComposeInspect,
   CreateDomainRequest,
@@ -243,6 +244,12 @@ export function createResourcesApi(client: ApiClient) {
       test: (id: string) => client.post<RegistryTestResult>(`/registries/${enc(id)}/test`),
     },
 
+    /** Where the visitors of an application imported from Coolify go, and moving them (administrators). */
+    handover: {
+      get: (id: string, o: Signal = {}) => client.get<Handover>(`${workload("applications", id)}/handover`, o),
+      switch: (id: string, leaveData = false) => client.post<Job>(`${workload("applications", id)}/handover/switch`, { leaveData }),
+      revert: (id: string) => client.post<Job>(`${workload("applications", id)}/handover/revert`, {}),
+    },
     imports: {
       previewCoolify: (body: { url: string; token: string }) => client.post<CoolifyPreview>("/imports/coolify/preview", body),
       fromCoolify: (body: CoolifyImportRequest) => client.post<CoolifyImport>("/imports/coolify", body),
