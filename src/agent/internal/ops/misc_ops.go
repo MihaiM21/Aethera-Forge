@@ -309,16 +309,21 @@ func (d *Deps) httpProbe(ctx context.Context, p *agentv1.HttpProbe, timeout time
 	if err != nil {
 		return probeOutcome{detail: "invalid request"}
 	}
+	serverName := ""
 	for k, v := range p.GetHeaders() {
 		if strings.EqualFold(k, "Host") {
 			req.Host = v
+			// A proxy on the loopback chooses the site, and its certificate, by this name.
+			if serverName = v; strings.Contains(v, ":") {
+				serverName, _, _ = net.SplitHostPort(v)
+			}
 			continue
 		}
 		req.Header.Set(k, v)
 	}
 	tr := &http.Transport{
 		DialContext:           d.dialGuarded,
-		TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: p.GetInsecureSkipVerify()}, //nolint:gosec // explicit per-probe option
+		TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS12, ServerName: serverName, InsecureSkipVerify: p.GetInsecureSkipVerify()}, //nolint:gosec // explicit per-probe option
 		TLSHandshakeTimeout:   timeout,
 		ResponseHeaderTimeout: timeout,
 		DisableKeepAlives:     true,
