@@ -6,6 +6,7 @@
 #   aethera update [--version v]   back up the database, pull the new images, restart; roll back if the new version does not come up
 #   aethera backup                 write a database backup (pg_dump -Fc) to <dir>/backups
 #   aethera restore <file>         restore a backup into the database (stops the control plane meanwhile)
+#   aethera port [<n>]             show the host port of the UI, or move the UI to port <n> (the old port comes back if that fails)
 #   aethera doctor                 run host diagnostics (Docker, stack health, .env, disk, backups, gRPC port)
 #   aethera recover --kit <file> (--backup <file> | --from-s3)
 #                                  restore the control plane from an encrypted ARK1 recovery kit and a backup (local or S3/R2)
@@ -208,6 +209,65 @@ swap_updater() {
   docker run -d --rm --name aethera-updater-swap -v /var/run/docker.sock:/var/run/docker.sock -v "$DIR:$DIR" -e AETHERA_DIR="$DIR"     --entrypoint aethera "$image" swap-updater >/dev/null 2>&1 || true
 }
 
+# ---- the UI's host port (ADR 0017) -----------------------------------------------------------------------------------------------
+report_port() { # report_port <state> <port> <message>
+  [ "$MODE" = daemon ] || { say "$3"; return 0; }
+  mkdir -p "$CTL"
+  printf '{"state":"%s","port":%s,"message":"%s","updatedAt":"%s"}\n' "$1" "$2" "$(printf '%s' "$3" | tr -d '"\\' | tr '\n' ' ')" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$CTL/port-status.json.tmp"
+  mv "$CTL/port-status.json.tmp" "$CTL/port-status.json"
+}
+
+current_http_port() {
+  p="$(env_get AETHERA_HTTP_PORT)"
+  printf '%s\n' "${p:-8080}"
+}
+
+valid_port() { # valid_port <n>
+  case "$1" in ''|*[!0-9]*|0*|??????*) return 1 ;; esac
+  [ "$1" -le 65535 ]
+}
+
+do_port() { # do_port <port>
+  port="$1"
+  valid_port "$port" || { report_port failed 0 "Not a port: a number from 1 to 65535 is needed."; return 1; }
+  current="$(current_http_port)"
+  if [ "$port" = "$current" ]; then report_port "done" "$port" "The UI is already on port $port."; return 0; fi
+  bind="$(env_get AETHERA_HTTP_BIND)"
+
+  # Publishing the port from a throw-away container asks the Docker daemon itself, from wherever this script runs, while the UI stays up.
+  report_port applying "$port" "Checking that port $port is free"
+  cid="$(dc ps -q aethera 2>/dev/null || true)"
+  image="$([ -z "$cid" ] || docker inspect --format '{{.Config.Image}}' "$cid" 2>/dev/null || true)"
+  [ -n "$image" ] || { report_port failed "$port" "The control plane is not running, so nothing was changed."; return 1; }
+  if ! probe="$(docker run --rm --network bridge --entrypoint true -p "${bind}$port:65000" "$image" 2>&1)"; then
+    case "$probe" in
+      *"already allocated"*|*"already in use"*) report_port failed "$port" "Port $port is used by something else on this machine; the UI stays on port $current." ;;
+      *) report_port failed "$port" "Port $port could not be tried; the UI stays on port $current. Docker said: $(printf '%s' "$probe" | tail -n1)" ;;
+    esac
+    return 1
+  fi
+
+  cp "$ENV_FILE" "$ENV_FILE.before-port"
+  chmod 0600 "$ENV_FILE.before-port" 2>/dev/null || true
+  env_set AETHERA_HTTP_PORT "$port"
+  # The address in emails names the port when there is no domain.
+  url="$(env_get AETHERA_PUBLIC_URL)"
+  case "$url" in http://*":$current") env_set AETHERA_PUBLIC_URL "${url%":$current"}:$port" ;; esac
+
+  report_port applying "$port" "Restarting the control plane on port $port"
+  if dc up -d --no-deps aethera >/dev/null 2>&1 && wait_healthy "$HEALTH_TIMEOUT"; then
+    rm -f "$ENV_FILE.before-port"
+    report_port "done" "$port" "The UI is on port $port. Open that port in your firewall if it has one."
+    return 0
+  fi
+  cat "$ENV_FILE.before-port" > "$ENV_FILE"
+  rm -f "$ENV_FILE.before-port"
+  dc up -d --no-deps aethera >/dev/null 2>&1 || true
+  if wait_healthy 90; then report_port failed "$port" "The control plane did not start on port $port; it is back on port $current."
+  else report_port failed "$port" "The control plane did not start on port $port, and not on port $current either: see 'aethera logs aethera'."; fi
+  return 1
+}
+
 # ---- daemon (updater container) -------------------------------------------------------------------------------------------------
 daemon() {
   MODE=daemon
@@ -216,9 +276,18 @@ daemon() {
   # The control plane runs unprivileged and must be able to drop request.json here, whoever created the folder first.
   mkdir -p "$CTL"
   chmod 1777 "$CTL"
+  if grep -q '"state":"applying"' "$CTL/port-status.json" 2>/dev/null; then
+    report_port failed "$(current_http_port)" "The updater was restarted during the change. The UI is set to port $(current_http_port)."
+  fi
   say "Updater running; watching $CTL"
   while :; do
-    : > "$CTL/alive"
+    # What this updater can do besides updates (UpdaterControl.PortCapability).
+    printf 'port.v1\n' > "$CTL/alive"
+    if [ -s "$CTL/port-request.json" ]; then
+      port="$(sed -n 's/.*"port" *: *\([0-9][0-9]*\).*/\1/p' "$CTL/port-request.json" | head -n1)"
+      mv "$CTL/port-request.json" "$CTL/port-request.taken"
+      do_port "$port" || true
+    fi
     if [ -s "$CTL/request.json" ]; then
       version="$(sed -n 's/.*"version" *: *"\([^"]*\)".*/\1/p' "$CTL/request.json" | head -n1)"
       mv "$CTL/request.json" "$CTL/request.taken"
@@ -631,6 +700,12 @@ case "$cmd" in
     if [ "$target" = "$(env_get AETHERA_VERSION)" ]; then say "Already on $target."; exit 0; fi
     do_update "$target"
     ;;
-  help|-h|--help) sed -n '2,19p' "$0" ;;
+  port)
+    require_install
+    [ $# -le 1 ] || die "usage: aethera port [<n>]"
+    if [ $# -eq 0 ]; then current_http_port; exit 0; fi
+    do_port "$1"
+    ;;
+  help|-h|--help) sed -n '2,23p' "$0" ;;
   *) die "unknown command: $cmd (try 'aethera help')" ;;
 esac
