@@ -12,7 +12,7 @@
     <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.16" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.16" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16" />
-    <PackageVersion Include="StackExchange.Redis" Version="3.5.0" />
+    <PackageVersion Include="StackExchange.Redis" Version="3.6.0" />
     <!-- Auth: PasswordHasher<TUser> (PBKDF2, versioned, rehash-aware) without the rest of ASP.NET Identity -->
     <PackageVersion Include="Microsoft.Extensions.Identity.Core" Version="10.0.16" />
     <!-- Job system (WP1.3): hosted worker, Prometheus metrics, SignalR test client -->
@@ -30,10 +30,10 @@
     <!-- Trust model (ADR 0006): inline compose content is read into a plain YAML node tree, never deserialized into types -->
     <PackageVersion Include="YamlDotNet" Version="18.1.2" />
     <PackageVersion Include="Cronos" Version="0.13.0" />
-    <PackageVersion Include="MailKit" Version="5.1.1" />
-    <PackageVersion Include="AWSSDK.S3" Version="4.1.100.1" />
+    <PackageVersion Include="MailKit" Version="5.2.0" />
+    <PackageVersion Include="AWSSDK.S3" Version="4.1.100.2" />
     <!-- Agent protocol (gRPC / protobuf) -->
-    <PackageVersion Include="Google.Protobuf" Version="3.37.0" />
+    <PackageVersion Include="Google.Protobuf" Version="3.37.1" />
     <PackageVersion Include="Grpc.Core.Api" Version="2.85.0" />
     <PackageVersion Include="Grpc.Tools" Version="2.86.0" />
     <PackageVersion Include="Grpc.AspNetCore" Version="2.85.0" />
