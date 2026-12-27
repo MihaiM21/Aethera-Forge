@@ -12,6 +12,7 @@ import type { MaintenanceReport, PreflightCheck, SystemVersion } from "@/lib/res
 import { formatAgo, formatBytes, formatDateTime } from "@/lib/servers/format";
 import { usePolled } from "@/lib/servers/use-polled";
 import { DomainHttpsSection } from "./domain-https-section";
+import { HttpPortSection } from "./http-port-section";
 import { PreflightList, ResilienceSection } from "./resilience-section";
 
 const IN_FLIGHT = new Set(["requested", "backing_up", "pulling", "restarting"]);
@@ -322,6 +323,7 @@ export function SystemTab({ api = resourcesApi, pollMs = 30_000 }: { api?: Resou
       <MaintenanceSection api={api} pollMs={pollMs} />
       <ResilienceSection api={api} pollMs={pollMs} index="03" />
       <DomainHttpsSection api={api} index="04" />
+      <HttpPortSection api={api} index="05" />
     </div>
   );
 }

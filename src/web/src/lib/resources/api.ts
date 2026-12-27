@@ -54,6 +54,7 @@ import type {
   ServiceSummary,
   ServiceTemplate,
   SystemVersion,
+  HttpPort,
   LocalServer,
   ProxySettings,
   ProxySettingsUpdated,
@@ -299,6 +300,10 @@ export function createResourcesApi(client: ApiClient) {
       localServer: (o: Signal = {}) => client.get<LocalServer>("/system/local-server", o),
       /** Makes this machine a deployment server: creates it and has the updater container start its agent. Poll `localServer`. */
       enableLocalServer: () => client.post<LocalServer>("/system/local-server", {}),
+      /** The host port of the UI and the state of the last change (administrators). */
+      httpPort: (o: Signal = {}) => client.get<HttpPort>("/system/http-port", o),
+      /** Has the updater move the UI to another port; the API restarts and then answers there. */
+      setHttpPort: (port: number) => client.put<HttpPort>("/system/http-port", { port }),
       maintenance: (o: Signal = {}) => client.get<Maintenance>("/system/maintenance", o),
       runMaintenance: () => client.post<MaintenanceReport>("/system/maintenance/run"),
       /** The Let's Encrypt account and the domain of the Aethera UI (administrators). */

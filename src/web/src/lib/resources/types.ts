@@ -98,6 +98,7 @@ export type AuditEvent = S["AuditEventDto"];
 export type Job = S["JobDto"];
 export type SystemVersion = S["SystemVersionDto"];
 export type LocalServer = S["LocalServerDto"];
+export type HttpPort = S["HttpPortDto"];
 export type ProxySettings = S["ProxySettingsDto"];
 export type ProxySettingsUpdated = S["ProxySettingsUpdatedDto"];
 export type UpdateProxySettingsRequest = S["UpdateProxySettingsRequest"];

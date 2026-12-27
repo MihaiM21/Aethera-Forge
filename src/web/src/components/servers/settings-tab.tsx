@@ -22,6 +22,7 @@ import { BuildSettingsForm, ROLE_HELP } from "./build-settings";
 import { ErrorPanel, NativeSelect, SectionTitle } from "./common";
 import { JobProgress } from "./job-progress";
 import { JoinTokenPanel } from "./join-token-panel";
+import { ProxyPortsForm } from "./proxy-ports";
 import { PruneDialog } from "./prune-dialog";
 
 const LIFECYCLES: ServerLifecycle[] = ["pending", "active", "maintenance", "disabled"];
@@ -203,7 +204,7 @@ export function JoinTokensSection({ server, api }: { server: Server; api: Server
   return (
     <section aria-labelledby="tokens-title" className="grid gap-3">
       <SectionTitle
-        index="02"
+        index="04"
         actions={
           <Button size="sm" onClick={() => void create()} disabled={creating}>
             {creating ? <Loader2Icon className="animate-spin" aria-hidden="true" /> : <KeyRoundIcon aria-hidden="true" />}
@@ -303,7 +304,7 @@ export function MaintenanceSection({ server, api }: { server: Server; api: Serve
 
   return (
     <section aria-labelledby="maint-title" className="grid gap-3">
-      <SectionTitle index="03">
+      <SectionTitle index="05">
         <span id="maint-title">Maintenance</span>
       </SectionTitle>
       <p className="text-xs text-muted-foreground">Maintenance runs as background jobs on the server through its agent.</p>
@@ -360,7 +361,7 @@ export function DangerZone({
   const [deleteOpen, setDeleteOpen] = React.useState(false);
   return (
     <section aria-labelledby="danger-title" className="grid gap-3">
-      <SectionTitle index="04">
+      <SectionTitle index="06">
         <span id="danger-title" className="text-danger">
           Danger zone
         </span>
@@ -442,6 +443,14 @@ export function SettingsTab({
         </SectionTitle>
         <BuildSettingsForm key={`build-${server.updatedAt as string}`} server={server} api={api} onSaved={(s) => onServerChanged(s)} />
       </section>
+      {server.transport === "agent" && (
+        <section aria-labelledby="proxy-title" className="grid gap-3">
+          <SectionTitle index="03">
+            <span id="proxy-title">Proxy ports</span>
+          </SectionTitle>
+          <ProxyPortsForm key={`proxy-${server.proxyHttpPort}-${server.proxyHttpsPort}`} server={server} api={api} onSaved={() => onServerChanged()} />
+        </section>
+      )}
       <JoinTokensSection server={server} api={api} />
       <MaintenanceSection server={server} api={api} />
       <DangerZone server={server} api={api} onAgentReset={() => onServerChanged()} onDeleted={onDeleted} />

@@ -2091,6 +2091,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/servers/{id}/proxy/ports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Move the server's proxy to other host ports
+         * @description Applied on the server first and saved only when it worked: a port that something else holds is refused (`proxy.ports_failed`) and the proxy stays where it was. Ports other than 80 and 443 let it run next to another proxy; Let's Encrypt HTTP-01 certificates need port 80.
+         */
+        put: operations["setServerProxyPorts"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/git-credentials": {
         parameters: {
             query?: never;
@@ -2238,6 +2258,27 @@ export interface paths {
          * @description Asks the updater container to back up the database, pull the new images and restart the stack. The API restarts: poll `GET /system/version` until it answers again.
          */
         post: operations["startSystemUpdate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/http-port": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The host port of the UI and the state of the last change */
+        get: operations["getSystemHttpPort"];
+        /**
+         * Move the UI and API to another host port
+         * @description Asks the updater container to check that the port is free and to recreate the control plane on it. The API restarts and then answers on the new port only (a dashboard domain is not affected); if it does not come up, the old port is restored. A firewall must let the new port through.
+         */
+        put: operations["setSystemHttpPort"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4425,6 +4466,17 @@ export interface components {
             algorithm: string;
             fingerprint: string;
         };
+        HttpPortDto: {
+            /** Format: int32 */
+            port: null | number | string;
+            available: boolean;
+            state: string;
+            /** Format: int32 */
+            targetPort: null | number | string;
+            message: null | string;
+            /** Format: date-time */
+            updatedAt: unknown;
+        };
         /** @enum {unknown} */
         ImagePullPolicy: "ifNotPresent" | "always" | "never";
         ImageSourceRequest: {
@@ -5101,6 +5153,13 @@ export interface components {
             port: null | number | string;
             isHttp: boolean;
         };
+        ProxyPortsDto: {
+            /** Format: int32 */
+            httpPort: number | string;
+            /** Format: int32 */
+            httpsPort: number | string;
+            httpChallengeWorks: boolean;
+        };
         ProxySettingsDto: {
             acmeEmail: null | string;
             acmeStaging: boolean;
@@ -5575,6 +5634,16 @@ export interface components {
             buildMemoryLimitBytes?: null | number | string;
             /** Format: uuid */
             buildRegistryId?: null | string;
+            /**
+             * Format: int32
+             * @default 80
+             */
+            proxyHttpPort: number | string;
+            /**
+             * Format: int32
+             * @default 443
+             */
+            proxyHttpsPort: number | string;
         };
         /** @enum {unknown} */
         ServerRole: "master" | "build" | "storage" | "ci" | "worker";
@@ -5686,6 +5755,16 @@ export interface components {
         ServiceTemplateVolume: {
             name: string;
             mountPath: string;
+        };
+        SetHttpPortRequest: {
+            /** Format: int32 */
+            port?: null | number | string;
+        };
+        SetProxyPortsRequest: {
+            /** Format: int32 */
+            httpPort?: null | number | string;
+            /** Format: int32 */
+            httpsPort?: null | number | string;
         };
         SetUpdateChannelRequest: {
             channel?: null | string;
@@ -16206,6 +16285,77 @@ export interface operations {
             };
         };
     };
+    setServerProxyPorts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetProxyPortsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProxyPortsDto"];
+                };
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Validation failed (validation.failed). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     listGitCredentials: {
         parameters: {
             query?: {
@@ -16846,6 +16996,122 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getSystemHttpPort: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HttpPortDto"];
+                };
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    setSystemHttpPort: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetHttpPortRequest"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HttpPortDto"];
+                };
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Validation failed (validation.failed). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
                 };
             };
             /** @description Unexpected error (internal.error). */

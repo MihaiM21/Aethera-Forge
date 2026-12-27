@@ -17,6 +17,8 @@ export function makeServer(over: Partial<Server> = {}): Server {
     lifecycle: "active",
     publicIp: null,
     maxConcurrentBuilds: 2,
+    proxyHttpPort: 80,
+    proxyHttpsPort: 443,
     sshCredentialSecretId: null,
     resources: { cpuCores: 4, memoryBytes: 8 * 1024 ** 3, diskBytes: 100 * 1024 ** 3, os: "linux", architecture: "amd64" },
     status: {

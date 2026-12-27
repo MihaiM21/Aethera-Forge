@@ -20,6 +20,8 @@ import type {
   ServerCapacity,
   ServerHealth,
   ServerPage,
+  ProxyPorts,
+  SetProxyPortsRequest,
   UpdateServerRequest,
 } from "./types";
 
@@ -84,6 +86,9 @@ export function createServersApi(client: ApiClient) {
     refreshDiscovery: (id: string) => client.post<Job>(`${base(id)}/maintenance/refresh-discovery`),
     /** Replaces the agent binary with the newest release's (a job; the agent rolls back by itself if the new one does not reconnect). */
     updateAgent: (id: string) => client.post<Job>(`${base(id)}/agent/update`),
+
+    /** Moves the server's proxy to other host ports: applied on the server first, saved only when it worked. */
+    setProxyPorts: (id: string, body: SetProxyPortsRequest) => client.put<ProxyPorts>(`${base(id)}/proxy/ports`, body),
 
     /** Cores, memory and disk of every server, what is reserved on it and how much is left. */
     capacity: (o: Signal = {}) => client.get<ServerCapacity[]>("/servers/capacity", o),
