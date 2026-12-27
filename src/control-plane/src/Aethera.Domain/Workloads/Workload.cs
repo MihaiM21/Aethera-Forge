@@ -121,6 +121,12 @@ public class PreviewConfig
 /// </summary>
 public abstract class Workload : SoftDeletableEntity
 {
+    /// <summary>
+    /// Containers and compose projects are named after the slug and the first 8 digits of the id. In a UUIDv7 those are the time, the same for
+    /// everything that is created within a minute (an import), so two workloads of one name in two environments would replace each other.
+    /// </summary>
+    protected Workload() => Id = Guid.NewGuid();
+
     public Guid EnvironmentId { get; set; }
     public ProjectEnvironment Environment { get; set; } = null!;
     public Guid ServerId { get; set; }
