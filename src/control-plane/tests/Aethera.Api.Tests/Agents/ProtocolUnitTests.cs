@@ -291,6 +291,9 @@ public sealed class CommandMapperTests
     public void Capabilities_gate_the_commands_that_need_one()
     {
         Assert.Equal("compose.v2", Mapper.CapabilityOf(new ComposeUpCommand(Project)));
+        Assert.Equal("proxy.traefik", Mapper.CapabilityOf(new ProxyEnsureCommand("traefik", [1])));
+        // An agent without the port fields would take 80 and 443 from the proxy that holds them (ADR 0017).
+        Assert.Equal("proxy.ports", Mapper.CapabilityOf(new ProxyEnsureCommand("traefik", [1], HttpPort: 18080, HttpsPort: 18443)));
         Assert.Equal("logs.follow", Mapper.CapabilityOf(new LogStreamStartCommand("s", "c")));
         Assert.Equal("selfupdate", Mapper.CapabilityOf(new AgentSelfUpdateCommand("u", "h", "v")));
         Assert.Equal("build.nixpacks", Mapper.CapabilityOf(new BuildImageCommand(new BuildSpec("b", BuildEngineKind.Nixpacks, ["t"]))));

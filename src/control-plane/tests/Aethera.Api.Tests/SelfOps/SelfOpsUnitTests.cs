@@ -308,6 +308,30 @@ public sealed class UpdaterControlTests : IDisposable
     }
 
     [Fact]
+    public async Task A_port_change_needs_an_updater_that_can_do_it_and_keeps_apart_from_an_update()
+    {
+        var control = Control();
+        Alive(_clock.UtcNow);
+        Assert.False((await control.GetHttpPortStatusAsync(default)).Available); // an updater of an older release
+
+        await File.WriteAllTextAsync(Path.Combine(_dir, "alive"), UpdaterControl.PortCapability);
+        Assert.Equal(new HttpPortStatus(true, "idle", null, null, null), await control.GetHttpPortStatusAsync(default));
+
+        await control.RequestHttpPortAsync(8090, default);
+        var requested = await control.GetHttpPortStatusAsync(default);
+        Assert.Equal(("requested", 8090), (requested.State, requested.Port));
+        Assert.True(UpdaterControl.InFlight(requested));
+        Assert.Equal("idle", (await control.GetStatusAsync(default)).State);
+
+        File.Delete(Path.Combine(_dir, "port-request.json"));
+        await File.WriteAllTextAsync(Path.Combine(_dir, "port-status.json"),
+            """{"state":"failed","port":8090,"message":"Port 8090 is in use.","updatedAt":"2026-12-27T12:00:00Z"}""");
+        var failed = await control.GetHttpPortStatusAsync(default);
+        Assert.Equal(("failed", "Port 8090 is in use."), (failed.State, failed.Message));
+        Assert.False(UpdaterControl.InFlight(failed));
+    }
+
+    [Fact]
     public async Task A_damaged_status_file_reads_as_idle()
     {
         var control = Control();

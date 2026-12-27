@@ -197,6 +197,8 @@ public static class Json
 
     public static Task<HttpResponseMessage> PostAsync(this HttpClient client, string url, object? body) => client.PostAsync(url, Body(body));
 
+    public static Task<HttpResponseMessage> PutAsync(this HttpClient client, string url, object? body) => client.PutAsync(url, Body(body));
+
     public static Task<HttpResponseMessage> PatchAsync(this HttpClient client, string url, object? body, string? ifMatch = null)
     {
         var request = new HttpRequestMessage(HttpMethod.Patch, url) { Content = Body(body, "application/merge-patch+json") };

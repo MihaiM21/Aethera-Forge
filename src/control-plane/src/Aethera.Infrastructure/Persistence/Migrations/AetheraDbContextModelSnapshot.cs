@@ -3397,6 +3397,14 @@ namespace Aethera.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("organization_id");
 
+                    b.Property<int?>("ProxyHttpPort")
+                        .HasColumnType("integer")
+                        .HasColumnName("proxy_http_port");
+
+                    b.Property<int?>("ProxyHttpsPort")
+                        .HasColumnType("integer")
+                        .HasColumnName("proxy_https_port");
+
                     b.Property<string>("PublicIp")
                         .HasMaxLength(45)
                         .HasColumnType("character varying(45)")
@@ -3544,6 +3552,8 @@ namespace Aethera.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_servers_max_concurrent_builds", "max_concurrent_builds >= 1");
 
                             t.HasCheckConstraint("ck_servers_mesh_listen_port", "mesh_listen_port IS NULL OR mesh_listen_port BETWEEN 1 AND 65535");
+
+                            t.HasCheckConstraint("ck_servers_proxy_ports", "COALESCE(proxy_http_port, 80) BETWEEN 1 AND 65535 AND COALESCE(proxy_https_port, 443) BETWEEN 1 AND 65535 AND COALESCE(proxy_http_port, 80) <> COALESCE(proxy_https_port, 443)");
 
                             t.HasCheckConstraint("ck_servers_ssh_port", "ssh_port BETWEEN 1 AND 65535");
                         });

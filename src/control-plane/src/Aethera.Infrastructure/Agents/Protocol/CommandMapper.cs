@@ -156,12 +156,14 @@ public sealed class CommandMapper
                 {
                     Provider = m.Provider, Image = m.Image ?? "", Version = m.Version ?? "", Config = ByteString.CopyFrom(m.Config), Network = m.Network ?? "",
                     RestartOnChange = m.RestartOnChange, DynamicConfig = ByteString.CopyFrom(m.DynamicConfig ?? []),
+                    HttpPort = (uint)m.HttpPort, HttpsPort = (uint)m.HttpsPort,
                 };
                 c.ProxyEnsure.Env.Add(m.Env.ToProto());
             },
             r => Expect(r, P.CommandResult.ResultOneofCase.ProxyEnsure, x => new ProxyEnsured(
                 x.ProxyEnsure.Provider, x.ProxyEnsure.ContainerId, x.ProxyEnsure.Version, x.ProxyEnsure.Running, x.ProxyEnsure.Changed, x.ProxyEnsure.ConfigSha256)),
-            m => m.Provider == "traefik" ? "proxy.traefik" : null);
+            // An agent without the port fields would ignore them and take 80 and 443 (ADR 0017).
+            m => m.OnOtherPorts ? "proxy.ports" : m.Provider == "traefik" ? "proxy.traefik" : null);
         Add<DiscoveryRefreshCommand, DiscoveryInfo>((c, _) => c.DiscoveryRefresh = new P.DiscoveryRefresh(),
             r => Expect(r, P.CommandResult.ResultOneofCase.Discovery, x => x.Discovery.ToDomain()));
         Add<SystemPruneCommand, PruneOutcome>((c, m) =>

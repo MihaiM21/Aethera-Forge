@@ -10,6 +10,13 @@ public sealed record ProxySettings(string? AcmeEmail, string Network = "aethera-
     /// <summary>DNS-01 certificates (wildcards, certificates before the DNS switch). Null = only the HTTP-01 resolver.</summary>
     public DnsChallengeSettings? DnsChallenge { get; init; }
 
+    /// <summary>Host ports the proxy is published on (ADR 0017); other ones than 80 and 443 while another proxy holds those.</summary>
+    public int HttpPort { get; init; } = 80;
+    public int HttpsPort { get; init; } = 443;
+
+    /// <summary>Let's Encrypt's HTTP-01 challenge always comes in on port 80.</summary>
+    public bool HttpChallengeWorks => HttpPort == 80;
+
     /// <summary>The control plane's own domain, routed by this server's proxy (ADR 0011). Null on every other server.</summary>
     public ControlPlaneRoute? ControlPlane { get; init; }
 }

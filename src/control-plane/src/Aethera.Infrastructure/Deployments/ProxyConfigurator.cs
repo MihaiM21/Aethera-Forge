@@ -26,10 +26,11 @@ public static class ProxyConfigurator
 
     /// <summary>
     /// The ensure command for <paramref name="serverId"/>. <paramref name="onSecret"/> receives the DNS token so the caller can register it for
-    /// log redaction.
+    /// log redaction. <paramref name="ports"/> tries other host ports than the server's stored ones (ADR 0017).
     /// </summary>
     public static async Task<ProxyEnsureCommand> BuildEnsureCommandAsync(
-        AetheraDbContext db, ISecretProtector protector, IProxyProvider proxy, ProxyOptions options, Guid serverId, Action<string>? onSecret, CancellationToken ct)
+        AetheraDbContext db, ISecretProtector protector, IProxyProvider proxy, ProxyOptions options, Guid serverId, Action<string>? onSecret, CancellationToken ct,
+        (int Http, int Https)? ports = null)
     {
         var settings = await ProxySettingsStore.GetAsync(db, options, ct);
         DnsChallengeSettings? dns = null;
@@ -54,10 +55,17 @@ public static class ProxyConfigurator
         if (settings.Dashboard.Domain is { Length: > 0 } domain && await ProxySettingsStore.DashboardServerIdAsync(db, settings.Dashboard, ct) == serverId)
             controlPlane = new ControlPlaneRoute(domain, settings.Dashboard.Https) { TrustToken = options.TrustToken };
 
+        var (http, https) = ports ?? await PortsAsync(db, serverId, ct);
         return proxy.BuildEnsureCommand(new ProxySettings(settings.Acme.AcmeEmail, options.Network, options.Version, settings.Acme.Staging)
         {
-            DnsChallenge = dns, ControlPlane = controlPlane,
+            DnsChallenge = dns, ControlPlane = controlPlane, HttpPort = http, HttpsPort = https,
         });
+    }
+
+    private static async Task<(int Http, int Https)> PortsAsync(AetheraDbContext db, Guid serverId, CancellationToken ct)
+    {
+        var server = await db.Servers.AsNoTracking().Where(s => s.Id == serverId).Select(s => new { s.ProxyHttpPort, s.ProxyHttpsPort }).FirstOrDefaultAsync(ct);
+        return (server?.ProxyHttpPort ?? 80, server?.ProxyHttpsPort ?? 443);
     }
 
     /// <summary>The current plaintext of a secret, or null when it no longer exists. A secret that cannot be decrypted (wrong master key) is an error.</summary>

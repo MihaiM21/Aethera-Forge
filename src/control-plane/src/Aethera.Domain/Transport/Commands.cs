@@ -127,8 +127,12 @@ public sealed record HealthProbeCommand(
 
 public sealed record ProxyEnsureCommand(
     string Provider, byte[] Config, string? Image = null, string? Version = null, IReadOnlyList<EnvVarSpec>? Env = null, string? Network = null,
-    bool RestartOnChange = true, byte[]? DynamicConfig = null)
-    : ServerCommand<ProxyEnsured>("proxy.ensure", TransportCapabilities.ContainerOps, TimeSpan.FromMinutes(5));
+    bool RestartOnChange = true, byte[]? DynamicConfig = null, int HttpPort = 80, int HttpsPort = 443)
+    : ServerCommand<ProxyEnsured>("proxy.ensure", TransportCapabilities.ContainerOps, TimeSpan.FromMinutes(5))
+{
+    /// <summary>Published on other host ports than 80 and 443 (ADR 0017): needs an agent that knows the port fields.</summary>
+    public bool OnOtherPorts => HttpPort != 80 || HttpsPort != 443;
+}
 
 public sealed record DiscoveryRefreshCommand()
     : ServerCommand<DiscoveryInfo>("discovery.refresh", TransportCapabilities.None, TimeSpan.FromSeconds(60), ReadOnly: true);

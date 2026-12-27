@@ -32,6 +32,9 @@ public sealed class SystemApiFixture : IDisposable
         Factory = Jobs.JobsApiFixture.Configure(Base, builder =>
         {
             builder.UseSetting("Aethera:Updates:ControlDirectory", ControlDirectory);
+            builder.UseSetting("Aethera:Updates:PublishedHttpPort", "8080");
+            builder.UseSetting("Aethera:Proxy:HttpPort", "18080"); // what the installer writes next to another proxy (ADR 0017)
+            builder.UseSetting("Aethera:Proxy:HttpsPort", "18443");
             builder.UseSetting("Aethera:Maintenance:BackupEnabled", "false");
             builder.UseSetting("Aethera:Maintenance:PruneEnabled", "false");
             builder.UseSetting("Aethera:Agents:AutoLocalServer", "false"); // tests drive LocalServerAutoEnroller themselves
@@ -60,6 +63,13 @@ public sealed class SystemApiFixture : IDisposable
     {
         Directory.CreateDirectory(ControlDirectory);
         File.WriteAllText(Path.Combine(ControlDirectory, "alive"), "");
+    }
+
+    /// <summary>An updater that can also change the UI's port (ADR 0017).</summary>
+    public void MarkPortUpdaterAlive()
+    {
+        Directory.CreateDirectory(ControlDirectory);
+        File.WriteAllText(Path.Combine(ControlDirectory, "alive"), UpdaterControl.PortCapability);
     }
 
     /// <summary>What the agent container of the compose project does while it waits to be enrolled.</summary>
@@ -186,6 +196,36 @@ public sealed class SystemApiTests(SystemApiFixture fixture)
         var version = await t.Viewer.GetJsonAsync("/api/v1/system/version");
         Assert.Equal("requested", version["updater"]!["state"]!.GetValue<string>());
         Assert.True(version["updater"]!["available"]!.GetValue<bool>());
+    }
+
+    [RequiresDatabaseFact]
+    public async Task The_port_of_the_ui_is_changed_by_the_updater_and_only_by_one_that_can()
+    {
+        var t = await fixture.NewTenantAsync();
+        const string path = "/api/v1/system/http-port";
+        fixture.ResetUpdater();
+        fixture.MarkUpdaterAlive(); // an older updater
+        var refused = await t.Admin.PutAsync(path, new { port = 8090 });
+        await refused.AssertProblemAsync(409, "system.updater_unavailable");
+        Assert.Contains("aethera port 8090", await refused.Content.ReadAsStringAsync());
+
+        fixture.MarkPortUpdaterAlive();
+        Assert.Equal(HttpStatusCode.Forbidden, (await t.Developer.PutAsync(path, new { port = 8090 })).StatusCode);
+        await (await t.Admin.PutAsync(path, new { port = 8080 })).AssertProblemAsync(409, "system.port_unchanged");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await t.Admin.PutAsync(path, new { port = 70000 })).StatusCode);
+
+        var accepted = await t.Admin.PutAsync(path, new { port = 8090 });
+        Assert.Equal(HttpStatusCode.Accepted, accepted.StatusCode);
+        var body = await accepted.ReadAsync();
+        Assert.Equal(("requested", 8080, 8090), (body["state"]!.GetValue<string>(), body["port"]!.GetValue<int>(), body["targetPort"]!.GetValue<int>()));
+        Assert.Equal(8090, JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(fixture.ControlDirectory, "port-request.json")))!["port"]!.GetValue<int>());
+        Assert.Single(await t.AuditAsync(action: "system.http_port_requested"));
+
+        await (await t.Admin.PutAsync(path, new { port = 8091 })).AssertProblemAsync(409, "system.update_in_progress");
+        fixture.LatestTag = "v1.2.0";
+        await CheckAsync(t);
+        await (await t.Admin.PostAsync("/api/v1/system/update", new { })).AssertProblemAsync(409, "system.update_in_progress");
+        fixture.ResetUpdater();
     }
 
     [RequiresDatabaseFact]
@@ -423,7 +463,8 @@ public sealed class LocalServerAutoEnrollTests(SystemApiFixture fixture)
         var token = JsonNode.Parse(await File.ReadAllTextAsync(request))!["joinToken"]!.GetValue<string>();
         Assert.StartsWith("aeth_join_", token);
         var servers = await t.Admin.GetJsonAsync("/api/v1/servers");
-        Assert.Contains("local", servers["items"]!.AsArray().Select(x => x!["name"]!.GetValue<string>()));
+        var local = Assert.Single(servers["items"]!.AsArray(), x => x!["name"]!.GetValue<string>() == "local")!;
+        Assert.Equal((18080, 18443), (local["proxyHttpPort"]!.GetValue<int>(), local["proxyHttpsPort"]!.GetValue<int>()));
         Assert.Single(await t.AuditAsync(action: "system.local_server_requested"));
 
         // The agent took the request; even if the server is deleted afterwards, the decision stands.

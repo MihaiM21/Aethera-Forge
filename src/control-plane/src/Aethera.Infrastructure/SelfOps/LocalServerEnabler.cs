@@ -2,6 +2,7 @@ using Aethera.Domain;
 using Aethera.Infrastructure.Agents;
 using Aethera.Infrastructure.Agents.Enrollment;
 using Aethera.Infrastructure.Agents.Pki;
+using Aethera.Infrastructure.Deployments;
 using Aethera.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -32,7 +33,8 @@ public enum LocalServerEnableResult
 /// "Use this machine" button and, on a fresh installation, by <see cref="LocalServerAutoEnroller"/>.
 /// </summary>
 public sealed class LocalServerEnabler(
-    AetheraDbContext db, UpdaterControl updater, IInternalCa ca, IOptions<AgentGatewayOptions> options, IClock clock, IAuditLog audit)
+    AetheraDbContext db, UpdaterControl updater, IInternalCa ca, IOptions<AgentGatewayOptions> options, IOptions<ProxyOptions> proxy, IClock clock,
+    IAuditLog audit)
 {
     /// <summary>The name of the server of the control plane's own machine.</summary>
     public const string ServerName = "local";
@@ -54,6 +56,9 @@ public sealed class LocalServerEnabler(
             server = new Server { OrganizationId = organizationId, Name = ServerName, Host = host.ToLowerInvariant(), Roles = [ServerRole.Master, ServerRole.Build] };
             // The installer's public host is usually the machine's public IP: it is what automatic sslip.io domains are made of (ADR 0011).
             if (System.Net.IPAddress.TryParse(host.Trim('[', ']'), out var ip)) server.PublicIp = ip.ToString();
+            // The installer found another proxy on 80 or 443: this machine's proxy starts next to it (ADR 0017).
+            if (proxy.Value.HttpPort != 80) server.ProxyHttpPort = proxy.Value.HttpPort;
+            if (proxy.Value.HttpsPort != 443) server.ProxyHttpsPort = proxy.Value.HttpsPort;
             db.Servers.Add(server);
         }
 

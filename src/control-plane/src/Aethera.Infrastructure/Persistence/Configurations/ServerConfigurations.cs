@@ -50,6 +50,8 @@ internal sealed class ServerConfiguration : IEntityTypeConfiguration<Server>
             t.HasCheckConstraint("ck_servers_build_quota",
                 "(build_cpu_limit IS NULL OR build_cpu_limit > 0) AND (build_memory_limit_bytes IS NULL OR build_memory_limit_bytes > 0)");
             t.HasCheckConstraint("ck_servers_mesh_listen_port", "mesh_listen_port IS NULL OR mesh_listen_port BETWEEN 1 AND 65535");
+            t.HasCheckConstraint("ck_servers_proxy_ports",
+                "COALESCE(proxy_http_port, 80) BETWEEN 1 AND 65535 AND COALESCE(proxy_https_port, 443) BETWEEN 1 AND 65535 AND COALESCE(proxy_http_port, 80) <> COALESCE(proxy_https_port, 443)");
         });
         b.HasIndex(x => new { x.OrganizationId, x.Name }).IsUnique().HasFilter("deleted_at IS NULL");
         b.HasIndex(x => x.SshCredentialSecretId);

@@ -188,6 +188,12 @@ public class Server : SoftDeletableEntity
     /// </summary>
     public string? WildcardDomain { get; set; }
 
+    /// <summary>Host port the proxy serves HTTP on; null = 80 (ADR 0017).</summary>
+    public int? ProxyHttpPort { get; set; }
+
+    /// <summary>Host port the proxy serves HTTPS on; null = 443.</summary>
+    public int? ProxyHttpsPort { get; set; }
+
     public string? AgentVersion { get; set; }
     public string? CertFingerprint { get; set; }
     public string? CertSerial { get; set; }

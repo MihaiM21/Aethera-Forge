@@ -104,19 +104,23 @@ public sealed partial class TraefikProxyProvider : IProxyProvider
         yaml.AppendLine("  file:");
         yaml.AppendLine($"    directory: {DynamicDirectory}");
         yaml.AppendLine("    watch: true");
-        if (settings.AcmeEmail is { Length: > 0 } email)
+        // Without port 80 every HTTP-01 attempt fails and counts against Let's Encrypt's limit: the resolver is left out until then.
+        if (settings.AcmeEmail is { Length: > 0 } email && (settings.HttpChallengeWorks || dns is not null))
         {
             if (email.Any(ch => char.IsWhiteSpace(ch) || ch is '"' or '\'' or '\\' or ':'))
                 throw new ArgumentException("The ACME email contains characters that are not allowed.", nameof(settings));
             yaml.AppendLine("certificatesResolvers:");
-            yaml.AppendLine($"  {CertResolver}:");
-            yaml.AppendLine("    acme:");
-            yaml.AppendLine($"      email: \"{email}\"");
-            yaml.AppendLine("      storage: /acme/acme.json");
-            if (settings.AcmeStaging)
-                yaml.AppendLine("      caServer: https://acme-staging-v02.api.letsencrypt.org/directory");
-            yaml.AppendLine("      httpChallenge:");
-            yaml.AppendLine("        entryPoint: web");
+            if (settings.HttpChallengeWorks)
+            {
+                yaml.AppendLine($"  {CertResolver}:");
+                yaml.AppendLine("    acme:");
+                yaml.AppendLine($"      email: \"{email}\"");
+                yaml.AppendLine("      storage: /acme/acme.json");
+                if (settings.AcmeStaging)
+                    yaml.AppendLine("      caServer: https://acme-staging-v02.api.letsencrypt.org/directory");
+                yaml.AppendLine("      httpChallenge:");
+                yaml.AppendLine("        entryPoint: web");
+            }
             if (dns is not null)
             {
                 yaml.AppendLine($"  {CloudflareResolver}:");
@@ -136,14 +140,15 @@ public sealed partial class TraefikProxyProvider : IProxyProvider
         yaml.AppendLine("accessLog: {}");
 
         return new ProxyEnsureCommand("traefik", Encoding.UTF8.GetBytes(yaml.ToString()), Version: settings.Version, Env: env, Network: settings.Network,
-            DynamicConfig: settings.ControlPlane is { } cp ? Encoding.UTF8.GetBytes(ControlPlaneConfig(cp, settings.AcmeEmail is { Length: > 0 })) : null);
+            DynamicConfig: settings.ControlPlane is { } cp ? Encoding.UTF8.GetBytes(ControlPlaneConfig(cp, settings.AcmeEmail is { Length: > 0 } && settings.HttpChallengeWorks, settings.HttpsPort)) : null,
+            HttpPort: settings.HttpPort, HttpsPort: settings.HttpsPort);
     }
 
     /// <summary>
     /// The file-provider configuration that serves the control plane on its domain: HTTP (redirecting to HTTPS when it is on) and HTTPS with a
     /// Let's Encrypt certificate when the proxy has an ACME email. Its names live in Traefik's <c>@file</c> namespace, apart from every workload's.
     /// </summary>
-    public static string ControlPlaneConfig(ControlPlaneRoute route, bool acme)
+    public static string ControlPlaneConfig(ControlPlaneRoute route, bool acme, int httpsPort = 443)
     {
         if (!IsValidHost(route.Host) || route.Host.StartsWith("*.", StringComparison.Ordinal))
             throw new ArgumentException($"Invalid control plane host {route.Host}.", nameof(route));
@@ -195,7 +200,9 @@ public sealed partial class TraefikProxyProvider : IProxyProvider
             yaml.AppendLine("    aethera-redirect:");
             yaml.AppendLine("      redirectScheme:");
             yaml.AppendLine("        scheme: https");
-            yaml.AppendLine("        permanent: true");
+            if (httpsPort != 443) yaml.AppendLine($"        port: \"{httpsPort}\"");
+            // A browser remembers a permanent redirect: not while the port is a temporary one.
+            yaml.AppendLine($"        permanent: {(httpsPort == 443 ? "true" : "false")}");
         }
         yaml.AppendLine("  services:");
         yaml.AppendLine("    aethera:");
