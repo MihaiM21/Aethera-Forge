@@ -1068,7 +1068,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create the chosen Coolify applications (nothing is deployed) */
+        /** Create the chosen Coolify applications, services and databases (nothing is deployed) */
         post: operations["importFromCoolify"];
         delete?: never;
         options?: never;
@@ -3633,10 +3633,32 @@ export interface components {
             hiddenVariables: string[];
             warnings: string[];
             unsupported: null | string;
+            volumes: string[];
+            /** Format: int32 */
+            scheduledTasks: number | string;
+            publishedPorts: string[];
+            /** Format: uuid */
+            importedId: null | string;
         };
         CoolifyConnectionRequest: {
             url?: null | string;
             token?: null | string;
+        };
+        CoolifyDatabaseDto: {
+            sourceId: string;
+            name: string;
+            type: string;
+            project: string;
+            environment: string;
+            templateKey: null | string;
+            image: string;
+            volumes: string[];
+            /** Format: int32 */
+            publicPort: null | number | string;
+            warnings: string[];
+            unsupported: null | string;
+            /** Format: uuid */
+            importedId: null | string;
         };
         CoolifyImportDto: {
             results: components["schemas"]["CoolifyImportResultDto"][];
@@ -3645,9 +3667,12 @@ export interface components {
             /** Format: uuid */
             serverId?: null | string;
             applicationIds?: null | string[];
+            databaseIds?: null | string[];
+            serviceIds?: null | string[];
             /** Format: uuid */
             gitCredentialId?: null | string;
             includeDomains?: null | boolean;
+            includePublishedPorts?: null | boolean;
             url?: null | string;
             token?: null | string;
         };
@@ -3659,18 +3684,38 @@ export interface components {
             applicationId: null | string;
             message: null | string;
             warnings: string[];
+            /** @default application */
+            kind: string;
+            /** Format: uuid */
+            serviceId?: null | string;
         };
-        CoolifyOtherDto: {
+        CoolifyPreviewDto: {
+            applications: components["schemas"]["CoolifyApplicationDto"][];
+            services: components["schemas"]["CoolifyServiceDto"][];
+            databases: components["schemas"]["CoolifyDatabaseDto"][];
+            truncated: boolean;
+        };
+        CoolifyServiceDto: {
+            sourceId: string;
             name: string;
             type: string;
             project: string;
             environment: string;
-        };
-        CoolifyPreviewDto: {
-            applications: components["schemas"]["CoolifyApplicationDto"][];
-            services: components["schemas"]["CoolifyOtherDto"][];
-            databases: components["schemas"]["CoolifyOtherDto"][];
-            truncated: boolean;
+            images: string[];
+            domains: string[];
+            /** Format: int32 */
+            variables: number | string;
+            /** Format: int32 */
+            secrets: number | string;
+            hiddenVariables: string[];
+            volumes: string[];
+            /** Format: int32 */
+            scheduledTasks: number | string;
+            publishedPorts: string[];
+            warnings: string[];
+            unsupported: null | string;
+            /** Format: uuid */
+            importedId: null | string;
         };
         CreateApiTokenRequest: {
             name?: string;
