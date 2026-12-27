@@ -106,11 +106,16 @@ public sealed class DeploymentService(AetheraDbContext db, IJobQueue jobs, ICloc
     /// </summary>
     public async Task<QueuedDeployment> TakeOverAsync(Guid applicationId, Handover.DataTakeoverRequest request, CancellationToken ct = default)
     {
-        var current = await db.Deployments.AsNoTracking().Where(d => db.Workloads.Any(w => w.Id == applicationId && w.CurrentDeploymentId == d.Id))
-            .Select(d => new { d.Ref, d.CommitSha, d.CommitMessage, d.CommitAuthor, d.ImageTag }).FirstOrDefaultAsync(ct);
-        return await QueueAsync(applicationId, DeploymentTrigger.Manual, null,
-            current is null ? null : new DeploymentRequestInfo(current.Ref, current.CommitSha, current.CommitMessage, current.CommitAuthor, current.ImageTag), null, ct, request);
+        return await QueueAsync(applicationId, DeploymentTrigger.Manual, null, await RunningVersionAsync(applicationId, ct), null, ct, request);
     }
+
+    /// <summary>Queues a deployment of the version that runs now with the configuration as it is now (a new domain, for example).</summary>
+    public async Task<QueuedDeployment> DeploySameVersionAsync(Guid applicationId, CancellationToken ct = default) =>
+        await QueueAsync(applicationId, DeploymentTrigger.Manual, null, await RunningVersionAsync(applicationId, ct), null, ct);
+
+    private async Task<DeploymentRequestInfo?> RunningVersionAsync(Guid applicationId, CancellationToken ct) =>
+        await db.Deployments.AsNoTracking().Where(d => db.Workloads.Any(w => w.Id == applicationId && w.CurrentDeploymentId == d.Id))
+            .Select(d => new DeploymentRequestInfo(d.Ref, d.CommitSha, d.CommitMessage, d.CommitAuthor, d.ImageTag)).FirstOrDefaultAsync(ct);
 
     /// <summary>Queues a rollback that re-applies the frozen configuration and image of <paramref name="targetDeploymentId"/>.</summary>
     public async Task<QueuedDeployment> RollbackAsync(Guid applicationId, Guid targetDeploymentId, CancellationToken ct = default)

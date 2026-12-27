@@ -351,7 +351,7 @@ internal static class CoolifyImportEndpoints
         return TypedResults.Ok(new CoolifyImportDto(results));
     }
 
-    private static string Describe(ApiProblem problem) =>
+    internal static string Describe(ApiProblem problem) =>
         problem.Extensions.TryGetValue("errors", out var value) && value is IEnumerable<FieldError> errors
             ? string.Join(" ", errors.Select(e => $"{e.Pointer}: {e.Message}"))
             : problem.Detail ?? problem.Title;

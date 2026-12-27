@@ -59,6 +59,7 @@ public static class ResourcesModule
         SharedVariableEndpoints.Map(api);
         Imports.CoolifyImportEndpoints.Map(api);
         Imports.HandoverEndpoints.Map(api);
+        Imports.PortTakeoverEndpoints.Map(api);
         SecretEndpoints.Map(api);
         RegistryEndpoints.Map(api);
         VolumeEndpoints.Map(api);

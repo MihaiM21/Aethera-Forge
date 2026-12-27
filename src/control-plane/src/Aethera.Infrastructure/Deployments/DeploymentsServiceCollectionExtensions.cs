@@ -23,6 +23,7 @@ public static class DeploymentsServiceCollectionExtensions
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IJobHandler, LifecycleJobHandler>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IJobHandler, TeardownJobHandler>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IJobHandler, Handover.HandoverJobHandler>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IJobHandler, Handover.PortTakeoverJobHandler>());
         services.TryAddSingleton(Handover.HandoverTiming.Default);
         services.TryAddScoped<DeploymentService>();
         services.TryAddSingleton(sp => new GitHub.GitHubAppClient(

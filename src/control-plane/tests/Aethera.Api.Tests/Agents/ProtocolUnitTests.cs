@@ -136,6 +136,8 @@ public sealed class CommandMapperTests
             [new LogStreamStopCommand("s1"), Command.RequestOneofCase.LogStreamStop],
             [new HealthProbeCommand(new HttpProbeTarget("http://127.0.0.1/health"), TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(1), 3), Command.RequestOneofCase.HealthProbe],
             [new ProxyEnsureCommand("traefik", [1, 2, 3]), Command.RequestOneofCase.ProxyEnsure],
+            [new ProxyEnsureCommand("traefik", [1]) { Takeover = new ProxyTakeoverSpec("coolify", true, [new ProxySiteSpec("a.example.com", "/", true)]) }, Command.RequestOneofCase.ProxyEnsure],
+            [new ProxyCertificatesCommand(), Command.RequestOneofCase.ProxyCertificates],
             [new DiscoveryRefreshCommand(), Command.RequestOneofCase.DiscoveryRefresh],
             [new SystemPruneCommand(StoppedContainers: true, KeepImages: ["a:1"]), Command.RequestOneofCase.SystemPrune],
             [new AgentSelfUpdateCommand("https://example.com/agent", new string('a', 64), "1.2.3"), Command.RequestOneofCase.AgentSelfUpdate],

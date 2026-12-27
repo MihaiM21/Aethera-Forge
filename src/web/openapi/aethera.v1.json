@@ -8335,6 +8335,393 @@
         "x-required-scope": "admin"
       }
     },
+    "/api/v1/servers/{id}/proxy/takeover": {
+      "get": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Which sites Coolify's proxy serves on this server, and whether Aethera's can serve them instead",
+        "operationId": "getProxyTakeover",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortTakeoverDto"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated (auth.unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role or token scope insufficient (auth.forbidden, auth.insufficient_scope).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (internal.error).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": [ ]
+          },
+          {
+            "bearerAuth": [ ]
+          }
+        ],
+        "x-required-scope": "read"
+      },
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Take ports 80 and 443 over from Coolify's proxy",
+        "description": "A job. A second proxy of Aethera starts with Coolify's certificates and every site is tried on it; then new connections go to it while Coolify's proxy finishes the ones it has and stops; then Aethera's proxy takes the ports. No visitor is refused. A site that does not work through the new proxy stops the takeover before anybody is sent there. Coolify's proxy is stopped, not removed.",
+        "operationId": "takeProxyPorts",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/TakePortsRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated (auth.unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role or token scope insufficient (auth.forbidden, auth.insufficient_scope).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (internal.error).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": [ ]
+          },
+          {
+            "bearerAuth": [ ]
+          }
+        ],
+        "x-required-scope": "admin"
+      }
+    },
+    "/api/v1/servers/{id}/proxy/takeover/prepare": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Give the applications that moved the addresses they have in Coolify",
+        "description": "Adds the missing domains and deploys the version that runs now again, so that Aethera's proxy knows the sites. Visitors still come in through Coolify's proxy and are not interrupted.",
+        "operationId": "prepareProxyTakeover",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrepareTakeoverDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated (auth.unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role or token scope insufficient (auth.forbidden, auth.insufficient_scope).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (internal.error).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": [ ]
+          },
+          {
+            "bearerAuth": [ ]
+          }
+        ],
+        "x-required-scope": "admin"
+      }
+    },
+    "/api/v1/servers/{id}/proxy/takeover/revert": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Give ports 80 and 443 back to Coolify's proxy",
+        "description": "A job, the same exchange the other way round. Coolify's proxy passes the visitors of the applications that moved on to Aethera, as before.",
+        "operationId": "revertProxyTakeover",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/GivePortsBackRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated (auth.unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role or token scope insufficient (auth.forbidden, auth.insufficient_scope).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (internal.error).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": [ ]
+          },
+          {
+            "bearerAuth": [ ]
+          }
+        ],
+        "x-required-scope": "admin"
+      }
+    },
     "/api/v1/secrets": {
       "get": {
         "tags": [
@@ -28321,6 +28708,29 @@
           }
         }
       },
+      "GivePortsBackRequest": {
+        "type": "object",
+        "properties": {
+          "httpPort": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "httpsPort": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "HandoverDto": {
         "required": [
           "state",
@@ -28387,6 +28797,12 @@
               ],
               "format": "int32"
             }
+          },
+          "revertBlocker": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -30866,6 +31282,13 @@
         ],
         "default": "public"
       },
+      "PortHolder": {
+        "enum": [
+          "none",
+          "coolify",
+          "aethera"
+        ]
+      },
       "PortMappingSpec": {
         "required": [
           "containerPort"
@@ -31003,6 +31426,38 @@
           }
         }
       },
+      "PortTakeoverDto": {
+        "required": [
+          "holder",
+          "sites",
+          "blockers",
+          "warnings"
+        ],
+        "type": "object",
+        "properties": {
+          "holder": {
+            "$ref": "#/components/schemas/PortHolder"
+          },
+          "sites": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TakeoverSiteDto"
+            }
+          },
+          "blockers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "PreflightCheckDto": {
         "required": [
           "name",
@@ -31019,6 +31474,60 @@
           },
           "message": {
             "type": "string"
+          }
+        }
+      },
+      "PrepareTakeoverDto": {
+        "required": [
+          "domains",
+          "deployments",
+          "problems"
+        ],
+        "type": "object",
+        "properties": {
+          "domains": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "deployments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PreparedDeploymentDto"
+            }
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "PreparedDeploymentDto": {
+        "required": [
+          "workloadId",
+          "name",
+          "deploymentId",
+          "jobId"
+        ],
+        "type": "object",
+        "properties": {
+          "workloadId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "deploymentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "jobId": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -34207,6 +34716,13 @@
           }
         }
       },
+      "SiteReadiness": {
+        "enum": [
+          "ready",
+          "prepare",
+          "coolify"
+        ]
+      },
       "SmtpEncryption": {
         "enum": [
           "none",
@@ -34519,6 +35035,73 @@
             "items": {
               "$ref": "#/components/schemas/PreflightCheckDto"
             }
+          }
+        }
+      },
+      "TakePortsRequest": {
+        "type": "object",
+        "properties": {
+          "leaveSites": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        }
+      },
+      "TakeoverSiteDto": {
+        "required": [
+          "host",
+          "path",
+          "https",
+          "readiness",
+          "reason",
+          "workloadId",
+          "workloadName",
+          "workloadKind",
+          "certificateUntil"
+        ],
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "https": {
+            "type": "boolean"
+          },
+          "readiness": {
+            "$ref": "#/components/schemas/SiteReadiness"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "workloadId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "workloadName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "workloadKind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "certificateUntil": {
+            "format": "date-time"
           }
         }
       },

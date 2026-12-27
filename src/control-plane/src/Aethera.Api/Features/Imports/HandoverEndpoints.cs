@@ -27,10 +27,11 @@ public sealed record HandoverVolumeDto(string? Service, string Path, string Sour
 /// <param name="CanSwitch">Nothing is in the way, except perhaps <paramref name="Data"/>.</param>
 /// <param name="Data">Set when Coolify's copy keeps data that cannot be copied: a switch then needs <c>leaveData</c>.</param>
 /// <param name="Volumes">What a switch copies. The copy in Coolify is stopped for as long as that takes.</param>
+/// <param name="RevertBlocker">Why going back to Coolify's copy is not possible now; null when it is.</param>
 /// <param name="Ports">Ports of the server that Coolify opens for it; a switch that copies data opens them here, unless <c>publishPorts</c> is false.</param>
 public sealed record HandoverDto(
     HandoverState State, bool CanSwitch, IReadOnlyList<string> Blockers, string? Data, IReadOnlyList<string> Warnings, IReadOnlyList<string> Sites,
-    IReadOnlyList<FormerContainerDto> Former, IReadOnlyList<HandoverVolumeDto> Volumes, IReadOnlyList<int> Ports);
+    IReadOnlyList<FormerContainerDto> Former, IReadOnlyList<HandoverVolumeDto> Volumes, IReadOnlyList<int> Ports, string? RevertBlocker = null);
 
 /// <param name="LeaveData">Leave behind what cannot be copied.</param>
 /// <param name="CopyData">False: an application starts with what it has here and leaves the volumes of Coolify's copy alone. Default true; a service always takes its data.</param>
@@ -103,7 +104,7 @@ internal static class HandoverEndpoints
             plan.Pairs.SelectMany(p => p.Sites).Select(s => $"{s.Scheme}://{s.Host}{(s.Path == "/" ? "" : s.Path)}").Distinct().ToList(),
             plan.Former.Select(c => new FormerContainerDto(c.Name, c.Service, c.Image, c.Running, c.Routed, c.DataPaths)).ToList(),
             plan.Volumes.Select(v => new HandoverVolumeDto(v.Service, v.Path, v.Source, sizes.TryGetValue(v.Source, out var size) ? size : null)).ToList(),
-            plan.State == HandoverState.Aethera ? [] : plan.Ports.Select(p => p.HostPort).ToList()));
+            plan.State == HandoverState.Aethera ? [] : plan.Ports.Select(p => p.HostPort).ToList(), plan.RevertBlocker));
     }
 
     /// <summary>How large the volumes are: how long the copy takes depends on it. Not knowing is no reason to fail.</summary>
@@ -148,8 +149,13 @@ internal static class HandoverEndpoints
         return await AcceptedAsync(db, await db.Jobs.AsNoTracking().SingleAsync(j => j.Id == queued.JobId, ct), ct);
     }
 
-    private static async Task<IResult> Revert(Guid id, AetheraDbContext db, ICurrentActor actor, HttpContext http, IAuditLog audit, IJobQueue queue, CancellationToken ct) =>
-        await QueueAsync(await FindAsync(db, actor, http, id, ct), new HandoverPayload { ApplicationId = id, Action = HandoverAction.Revert }, db, actor, audit, queue, ct);
+    private static async Task<IResult> Revert(
+        Guid id, AetheraDbContext db, ICurrentActor actor, HttpContext http, IServerTransportResolver resolver, IAuditLog audit, IJobQueue queue, CancellationToken ct)
+    {
+        var app = await FindAsync(db, actor, http, id, ct);
+        if ((await PlanAsync(resolver, app, ct)).RevertBlocker is { } blocked) throw new ApiProblemException(ApiProblems.Conflict("handover.blocked", blocked));
+        return await QueueAsync(app, new HandoverPayload { ApplicationId = id, Action = HandoverAction.Revert }, db, actor, audit, queue, ct);
+    }
 
     private static async Task<IResult> QueueAsync(
         Workload app, HandoverPayload payload, AetheraDbContext db, ICurrentActor actor, IAuditLog audit, IJobQueue queue, CancellationToken ct)

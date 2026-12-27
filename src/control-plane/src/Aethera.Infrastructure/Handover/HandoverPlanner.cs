@@ -65,6 +65,9 @@ public sealed record HandoverPlan(
     /// <summary>The ports Coolify publishes for this workload while its copy runs.</summary>
     public IReadOnlyList<FormerPort> Ports { get; init; } = [];
 
+    /// <summary>Why Coolify's copy cannot get its visitors back now; null = it can.</summary>
+    public string? RevertBlocker { get; init; }
+
     /// <summary>The container through which Coolify opens a database to the outside; it holds a port. Null when it does not run.</summary>
     public string? PortProxy { get; init; }
 }
@@ -91,6 +94,9 @@ public static partial class HandoverPlanner
 
     /// <summary>How long visitors wait for an application whose data is being copied.</summary>
     public static readonly TimeSpan HoldTime = TimeSpan.FromMinutes(30);
+
+    /// <summary>On the bridge of a compose application: the service it stands for.</summary>
+    public const string ServiceLabel = "aethera.handover.service";
 
     private const string BridgeRole = "bridge";
     private const string GuardRole = "guard";
@@ -125,7 +131,9 @@ public static partial class HandoverPlanner
         var warnings = new List<string>();
         var pairs = new List<HandoverPair>();
         var routed = described.Any(c => c.Routed);
-        if (!routed)
+        // Aethera's own proxy has the ports: there is no other one left to pass visitors on.
+        var taken = PortTakeoverPlanner.HoldsPorts(containers, PortTakeoverPlanner.OwnProxy);
+        if (!routed || taken)
         {
             // Nobody comes in through the proxy: a database, a worker. It takes its place by its name.
         }
@@ -168,6 +176,8 @@ public static partial class HandoverPlanner
         {
             if (!deployed && workload is Application) blockers.Add("Deploy the application in Aethera first: it takes over once it runs there.");
             if (described.Count == 0) blockers.Add($"Coolify has no container of this {(workload is Application ? "application" : "service")} on this server.");
+            else if (taken && routed && described.All(c => c.DataPaths.Count == 0))
+                blockers.Add("Aethera has ports 80 and 443 now: give the application its domain and deploy it, and it gets its visitors.");
             else if (!routed && workload is Application && described.All(c => c.DataPaths.Count == 0)) blockers.Add("Coolify's proxy sends no visitors to this application: there is nothing to switch. Stop it in Coolify when you no longer need it.");
             if (deployed && workload is Application && described.Any(c => c.Running))
                 warnings.Add("Both copies run now. Background jobs and queue workers of this application run twice until you switch.");
@@ -197,6 +207,8 @@ public static partial class HandoverPlanner
         var portProxy = containers.FirstOrDefault(c => IsPortProxy(c, id) && c.State == ContainerRunState.Running);
         return new(state, described, pairs, blockers, dataBlocker, warnings, (Published(proxy, 80), Published(proxy, 443)))
         {
+            RevertBlocker = routed && taken
+                ? "Aethera has ports 80 and 443 now, so Coolify's copy would get no visitors. Give the ports back to Coolify's proxy first (Servers > Settings)." : null,
             Volumes = [.. volumes.DistinctBy(v => (v.Source, v.Target))], PortProxy = portProxy is null ? null : Name(portProxy),
             Ports =
             [
@@ -334,9 +346,10 @@ public static partial class HandoverPlanner
         Spec(workload, pair.BridgeName, image, BridgeRole,
             [
                 "bridge", "--target", pair.Target, "--ports", string.Join(',', pair.Ports), "--health-port", HealthPort.ToString(CultureInfo.InvariantCulture),
+                "--grace", "30s", // a deployment here replaces the container behind it
                 .. hold ? (IEnumerable<string>)["--hold", $"{HoldTime.TotalMinutes:0}m"] : [],
             ],
-            pair.BridgeLabels, new Dictionary<string, string> { [FormerLabel] = string.Join(',', former) })
+            pair.BridgeLabels, new Dictionary<string, string> { [FormerLabel] = string.Join(',', former), [ServiceLabel] = pair.Former.Service ?? "" })
         with { Networks = [.. pair.Networks.Append(DeploymentPlanBuilder.EnvironmentNetwork(workload.EnvironmentId)).Distinct().Select(n => new NetworkAttachmentSpec(n))] };
 
     public static ContainerSpec GuardSpec(Workload workload, HandoverPair pair, string image) =>

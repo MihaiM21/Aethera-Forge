@@ -148,7 +148,23 @@ public sealed record LogStreamStarted(string StreamId, bool Started);
 
 public sealed record HealthProbeOutcome(bool Healthy, int Attempts, int HttpStatus, TimeSpan Latency, string Detail, DateTimeOffset? CheckedAt);
 
-public sealed record ProxyEnsured(string Provider, string ContainerId, string Version, bool Running, bool Changed, string ConfigSha256);
+public sealed record ProxyEnsured(string Provider, string ContainerId, string Version, bool Running, bool Changed, string ConfigSha256)
+{
+    /// <summary>Host names whose certificates came from the other platform's proxy.</summary>
+    public IReadOnlyList<string> CertificatesImported { get; init; } = [];
+}
+
+/// <param name="Platform">The other platform; the agent knows its container and where it keeps certificates.</param>
+/// <param name="GiveBack">The other platform's proxy gets the ports again.</param>
+/// <param name="Sites">What has to work through the new proxy before a visitor is sent to it.</param>
+public sealed record ProxyTakeoverSpec(string Platform, bool GiveBack, IReadOnlyList<ProxySiteSpec> Sites)
+{
+    public const string Coolify = "coolify";
+}
+
+public sealed record ProxySiteSpec(string Host, string Path, bool Https);
+
+public sealed record ProxyCertificateInfo(IReadOnlyList<string> Names, string Issuer, DateTimeOffset NotAfter);
 
 public sealed record SelfUpdateOutcome(string PreviousVersion, string NewVersion, bool Restarting);
 

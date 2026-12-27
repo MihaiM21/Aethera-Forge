@@ -140,7 +140,9 @@ public sealed class HandoverJobHandler : IJobHandler
     private static async Task RevertAsync(HandoverRun run, AetheraDbContext db, CancellationToken ct)
     {
         var moved = run.App.FormerContainers is { Count: > 0 };
-        if ((await run.PlanAsync(ct)).State == HandoverState.Coolify) { await run.SayAsync("Coolify's copy already has its place.", ct); return; }
+        var plan = await run.PlanAsync(ct);
+        if (plan.RevertBlocker is { } blocked) throw JobFailedException.Permanent("handover.blocked", "It cannot go back now", blocked, "check");
+        if (plan.State == HandoverState.Coolify) { await run.SayAsync("Coolify's copy already has its place.", ct); return; }
         var started = await HandoverSteps.GiveBackAsync(run, db, run.App, failed: false, ct);
         await run.SayAsync(moved
             ? "Done: Coolify's copy works on its own data again. What was written in Aethera since the switch stays in Aethera's volume."

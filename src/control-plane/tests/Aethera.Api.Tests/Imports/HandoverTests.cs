@@ -76,7 +76,7 @@ public sealed class HandoverPlannerTests
         Assert.Equal(("http://hub.example.com, https://hub.example.com", "/*", ""), (pair.GuardLabels["caddy_0"], pair.GuardLabels["caddy_0.handle_path"], pair.GuardLabels[proxy]));
 
         var bridge = HandoverPlanner.BridgeSpec(app, pair, [pair.Former.Name], "agent:1");
-        Assert.Equal(["bridge", "--target", "hub", "--ports", "3000", "--health-port", "47193"], bridge.Command);
+        Assert.Equal(["bridge", "--target", "hub", "--ports", "3000", "--health-port", "47193", "--grace", "30s"], bridge.Command);
         Assert.Equal(["coolify", DeploymentPlanBuilder.EnvironmentNetwork(app.EnvironmentId)], bridge.Networks!.Select(n => n.Network));
         Assert.Equal(pair.Former.Name, bridge.Labels![HandoverPlanner.FormerLabel]);
         Assert.False(bridge.Labels.ContainsKey("aethera.workload")); // not a container of the application: no terminal, no teardown by accident
@@ -180,7 +180,7 @@ public sealed class HandoverFixture : IDisposable
     public HandoverFixture()
     {
         Base = new AetheraApiFactory();
-        Factory = Jobs.JobsApiFixture.Configure(Base, _ => { }).WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        Factory = Jobs.JobsApiFixture.Configure(Base, _ => { }).WithWebHostBuilder(builder => builder.UseSetting("Aethera:Proxy:AcmeEmail", "ops@example.com").ConfigureTestServices(services =>
         {
             services.RemoveAll<IServerTransport>();
             services.AddSingleton<IServerTransport>(Transport);
