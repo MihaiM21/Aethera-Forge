@@ -45,7 +45,7 @@ Back up `/opt/aethera/.env`. See [install.md](install.md) for the details and fo
 - Test an application on Aethera's proxy with the port in the address, for example `http://app.203.0.113.5.sslip.io:18080`. An HTTPS domain answers on `:18443`, with a certificate browsers warn about unless the domain uses a DNS provider.
 - Open the new ports in the firewall, or reach them through an SSH tunnel.
 - Both platforms share the machine's memory. Move one application at a time and stop its Coolify copy once the new one serves.
-- At the end, stop Coolify's proxy (`docker stop coolify-proxy`) and set **Servers > local > Settings > Proxy ports** to 80 and 443. Sites are unreachable between these two steps. Aethera refuses the ports while Coolify's proxy still holds them, so the order cannot go wrong. Let's Encrypt certificates are requested after that.
+- At the end, Aethera takes ports 80 and 443 over (*Take over ports 80 and 443*, below). With Coolify's Traefik instead of Caddy, stop Coolify's proxy (`docker stop coolify-proxy`) and set **Servers > local > Settings > Proxy ports** to 80 and 443; sites are unreachable between these two steps, and new certificates are requested.
 - Do not delete a resource in Coolify whose data you still need: Coolify can delete its volumes with it.
 
 ## Import the applications
@@ -103,6 +103,20 @@ tar tzf /root/data.tar.gz | head
 ```
 
 Delete them when everything has worked for a while; they are not removed automatically.
+
+## Take over ports 80 and 443 (same server, Coolify with Caddy)
+
+When everything you want to keep has moved, Aethera's proxy takes Coolify's place. No visitor is refused, and the certificates come along ([ADR 0021](architecture/0021-taking-over-ports-80-and-443.md)).
+
+1. **Enter an email for Let's Encrypt** in Settings > System, if there is none. Certificates are renewed with it.
+2. Open **Servers > local > Settings > Proxy ports**. The panel lists every site Coolify's proxy serves. *Would stop* means that its application is still in Coolify: move it first, or accept that it goes.
+3. ***Prepare the sites*** adds the addresses that are missing in Aethera and deploys those applications again. Visitors do not notice.
+4. ***Take over ports 80 and 443.*** Every site is tried first. If one does not work, nothing changes and the job says which.
+5. **Stop the proxy in Coolify** too (Server > Proxy), so that Coolify does not try to start it again. Coolify's own address stops working: use `http://<server ip>:8000`.
+
+*Give the ports back to Coolify* on the same page undoes it, also with nobody refused. Until then a single application cannot go back to Coolify.
+
+Behind Cloudflare nothing changes: it finds the same certificate on the same address. If you run a Cloudflare tunnel, point it at `http://localhost:80` before, not at the container `coolify-proxy`.
 
 Not imported, so set them up by hand (the steps below): host folders and files mounted from Coolify, custom database configuration files, TLS of databases, backup schedules, deploy keys and private repository access (add a Git credential or connect a GitHub App before the import and pick it there), basic auth, custom labels and docker options, command health checks, and variables Coolify only showed once. Coolify's preview variables are skipped.
 

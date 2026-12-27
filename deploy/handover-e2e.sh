@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# End to end check of ADR 0019 and 0020 on a throw-away "host" (Docker-in-Docker): two applications move from Coolify to Aethera on the same server,
-# one at a time, while visitors keep using them; then a database and an application with a volume move with their data.
+# End to end check of ADR 0019, 0020 and 0021 on a throw-away "host" (Docker-in-Docker): two applications move from Coolify to Aethera on the same server,
+# one at a time, while visitors keep using them; then a database and an application with a volume move with their data;
+# at last Aethera takes ports 80 and 443 over, and gives them back.
 #
 #   bash deploy/handover-e2e.sh
 #
@@ -19,7 +20,12 @@
 #      Coolify's copy working on its own data
 #   7. visitors of an application whose volume is copied wait and get an answer, none gets an error
 #
-# E2E_PARTS="visitors data" (the default) runs parts 2 to 5 and parts 6 and 7; name one to run only that.
+#   8. Aethera's proxy takes ports 80 and 443 over with Coolify's certificates, and gives them back, while visitors from outside and from the
+#      server itself keep coming: none is refused, and none sees another certificate
+#
+# E2E_PARTS="visitors data ports" (the default) runs parts 2 to 5, parts 6 and 7, and part 8; name one to run only that.
+# E2E_ROUNDS=5 repeats part 8, to see rare losses.
+#
 # Needs Docker. Builds the images from this checkout unless E2E_SKIP_BUILD=1. E2E_KEEP=1 leaves the host container running.
 set -euo pipefail
 export MSYS_NO_PATHCONV=1
@@ -34,7 +40,8 @@ APP=q0a1examplesingle0000001        # identifiers as Coolify makes them
 STACK=aka1examplestack00000001
 DB=nca1exampledatabase00001
 NOTES=kya1exampleinflux0000001
-PARTS="${E2E_PARTS:-visitors data}"
+PARTS="${E2E_PARTS:-visitors data ports}"
+VISITORS="$DIND-visitors"
 
 ok() { printf '[ ok ] %s\n' "$*"; }
 info() { printf '[ .. ] %s\n' "$*"; }
@@ -46,7 +53,7 @@ fail() {
   { D docker ps -a --format '{{.Names}} {{.Image}} {{.Status}}'; dsh 'tail -n 12 /tmp/load.* 2>/dev/null'; for c in $(D docker ps -a --format '{{.Names}}' | grep -E '^aethera-(bridge|guard|agent)|^coolify-proxy|^db-|^writer'); do echo "---- $c"; D docker logs --tail 12 "$c"; done; } 2>&1 | cut -c1-280 >&2 || true
   exit 1
 }
-cleanup() { [ "${E2E_KEEP:-}" = 1 ] || docker rm -f -v "$DIND" >/dev/null 2>&1 || true; }
+cleanup() { [ "${E2E_KEEP:-}" = 1 ] || docker rm -f -v "$DIND" "$VISITORS" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 wait_for() { # wait_for <what> <seconds> <bash snippet run on the host>
   local _
@@ -64,7 +71,7 @@ fi
 TRAEFIK="$(sed -n 's/.*DefaultVersion = "\(.*\)"/traefik:\1/p' "$ROOT/src/agent/internal/proxy/proxy.go")"
 images=(postgres:17 redis:7 busybox:1.37 traefik/whoami:v1.11 "$TRAEFIK" "$CADDY" "aethera-local/control-plane:$V" "aethera-local/agent:$V" "aethera-local/updater:$V")
 for image in "${images[@]}"; do docker image inspect "$image" >/dev/null 2>&1 || docker pull -q "$image" >/dev/null; done
-docker rm -f -v "$DIND" >/dev/null 2>&1 || true
+docker rm -f -v "$DIND" "$VISITORS" >/dev/null 2>&1 || true
 docker run -d --privileged --name "$DIND" -e DOCKER_TLS_CERTDIR= docker:27-dind >/dev/null
 for _ in $(seq 1 60); do D docker info >/dev/null 2>&1 && break; sleep 1; done
 D apk add --no-cache bash curl openssl coreutils jq python3 >/dev/null
@@ -72,11 +79,16 @@ docker save "${images[@]}" | docker exec -i "$DIND" docker load >/dev/null
 docker cp "$WROOT/deploy" "$DIND:/deploy" >/dev/null
 
 # ---------------------------------------------------------------------------------------------------------------- Coolify
-# Caddy's own certificates (local_certs): the names are not real, and nothing may ask Let's Encrypt for them.
-dsh "mkdir -p /dyn && printf '{\n  local_certs\n}\nimport /dynamic/*.caddy\n' > /dyn/Caddyfile
+# Certificates in Caddy's store as if Let's Encrypt had issued them: Caddy uses them and asks nobody, and so must Aethera's proxy.
+dsh 'mkdir -p /ca && cd /ca && openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout ca.key -out ca.crt -days 365 -subj "/CN=E2E CA" 2>/dev/null
+for h in one two api notes; do d=/caddy/caddy/certificates/acme-v02.api.letsencrypt.org-directory/$h.test; mkdir -p $d
+  openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout $d/$h.test.key -out $h.csr -subj "/CN=$h.test" 2>/dev/null; echo "subjectAltName=DNS:$h.test" > ext
+  openssl x509 -req -in $h.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 80 -extfile ext -out $d/$h.test.crt 2>/dev/null; cat ca.crt >> $d/$h.test.crt
+  echo "{\"sans\":[\"$h.test\"],\"issuer_data\":{\"url\":\"https://acme-v02.api.letsencrypt.org/acme/cert/x\"}}" > $d/$h.test.json; done'
+dsh "mkdir -p /dyn && printf 'import /dynamic/*.caddy\n' > /dyn/Caddyfile
 docker network create coolify >/dev/null && docker network create $STACK >/dev/null
 docker create --name coolify-proxy --network coolify -p 80:80 -p 443:443 -e CADDY_DOCKER_POLLING_INTERVAL=5s -e CADDY_DOCKER_CADDYFILE_PATH=/dynamic/Caddyfile \
-  -v /var/run/docker.sock:/var/run/docker.sock:ro -v /dyn:/dynamic $CADDY >/dev/null
+  -p 443:443/udp -v /var/run/docker.sock:/var/run/docker.sock:ro -v /dyn:/dynamic -v /caddy:/data $CADDY >/dev/null
 docker network connect $STACK coolify-proxy && docker start coolify-proxy >/dev/null"
 # site <name> <network> <uuid label> <domain> <port> <docker args...>: a container with the labels Coolify writes for Caddy
 cat <<'EOF' | docker exec -i "$DIND" bash -c 'cat > /usr/local/bin/site && chmod +x /usr/local/bin/site'
@@ -146,15 +158,16 @@ PY
 D sh -c 'nohup python3 /tmp/coolify.py >/dev/null 2>&1 &'
 
 # Visitors: 6 clients, half of them on kept connections. A kept connection that was closed while idle is opened again once, as browsers do.
-docker exec -i "$DIND" sh -c 'cat > /tmp/load.py' <<'PY'
+cat <<'PY' | docker exec -i "$DIND" sh -c 'cat > /tmp/load.py'
 import collections, http.client, os, ssl, sys, threading, time
 host, out, patience = sys.argv[1], sys.argv[2], 60 if sys.argv[1] == "notes.test" else 15
 slowest = [0.0]
+server = sys.argv[3] if len(sys.argv) > 3 else "127.0.0.1"; certificates = set()
 ctx = ssl._create_unverified_context(); who = collections.Counter(); bad = []; resets = [0]; lock = threading.Lock(); last = [""]
 class C(http.client.HTTPSConnection):
     def connect(self):
         import socket
-        self.sock = ctx.wrap_socket(socket.create_connection(("127.0.0.1", 443), self.timeout), server_hostname=host)
+        self.sock = ctx.wrap_socket(socket.create_connection((server, 443), self.timeout), server_hostname=host); certificates.add(self.sock.getpeercert(True))
 def client(keep):
     c, used = None, False
     while not os.path.exists(out + ".stop"):
@@ -180,7 +193,7 @@ def client(keep):
         time.sleep(0.03)
 ts = [threading.Thread(target=client, args=(i % 2 == 0,)) for i in range(6)]
 [t.start() for t in ts]; [t.join() for t in ts]
-open(out, "w").write(f"requests {sum(who.values())} failed {len(bad)} last {last[0]} resets {resets[0]} slowest {slowest[0]:.1f}s {dict(who)} {bad[:5]}\n")
+open(out, "w").write(f"requests {sum(who.values())} failed {len(bad)} last {last[0]} resets {resets[0]} slowest {slowest[0]:.1f}s certificates {len(certificates)} {dict(who)} {bad[:5]}\n")
 PY
 visitors() { # visitors start|stop <name> <host>
   if [ "$1" = start ]; then dsh "rm -f /tmp/load.$2 /tmp/load.$2.stop; nohup python3 /tmp/load.py $3 /tmp/load.$2 >/tmp/load.$2.err 2>&1 &"
@@ -193,7 +206,7 @@ no_loss() { # no_loss <report> <last answered by>
 # ---------------------------------------------------------------------------------------------------------------- 1. install and import
 out="$(docker exec -e AETHERA_IMAGE=aethera-local/control-plane -e AETHERA_AGENT_IMAGE=aethera-local/agent -e AETHERA_UPDATER_IMAGE=aethera-local/updater \
   -e AETHERA_UPDATE_CHECK=false "$DIND" bash /deploy/install.sh --compose-file /deploy/docker-compose.prod.yml --dir /opt/aethera --version "$V" \
-  --host 127.0.0.1 --admin-email "$EMAIL" 2>&1)" || { echo "$out"; fail "install.sh failed"; }
+  --host 127.0.0.1 --admin-email "$EMAIL" --acme-email "$EMAIL" 2>&1)" || { echo "$out"; fail "install.sh failed"; }
 PASSWORD="$(sed -n 's/^ *Password: *\([^ ]*\).*/\1/p' <<<"$out")"
 UI="$(dsh "sed -n 's/^AETHERA_HTTP_PORT=//p' /opt/aethera/.env")"
 D curl -fsS -c /tmp/jar -o /dev/null -X POST -H 'Content-Type: application/json' -d "{\"email\":\"$EMAIL\",\"password\":\"$PASSWORD\"}" "http://127.0.0.1:$UI/api/v1/auth/login"
@@ -377,6 +390,63 @@ follow "/jobs/$(api POST "/applications/$notes/handover/revert" '{}' | body | jq
 r="$(visitors stop notes)"; no_loss "$r" notes-of-coolify
 [ -z "$(D docker ps -aq --filter label=aethera.handover)" ] || fail "a bridge or a guard stayed behind"
 ok "the way back of the application ($r)"
+fi
+
+if [[ " $PARTS " == *" ports "* ]]; then
+# ---------------------------------------------------------------------------------------------------------------- 8. ports 80 and 443
+docker run -d --name "$VISITORS" docker:27-dind sleep 3600 >/dev/null
+docker exec "$VISITORS" apk add --no-cache python3 >/dev/null
+D cat /tmp/load.py | docker exec -i "$VISITORS" sh -c 'cat > /tmp/load.py'
+ADDRESS="$(docker inspect -f '{{.NetworkSettings.Networks.bridge.IPAddress}}' "$DIND")"
+from_outside() { # from_outside start|stop <name>
+  if [ "$1" = start ]; then docker exec "$VISITORS" sh -c "rm -f /tmp/load.$2 /tmp/load.$2.stop; nohup python3 /tmp/load.py $2.test /tmp/load.$2 $ADDRESS >/tmp/load.$2.err 2>&1 &"
+  else docker exec "$VISITORS" sh -c "touch /tmp/load.$2.stop; for i in \$(seq 1 70); do [ -s /tmp/load.$2 ] && break; sleep 1; done; cat /tmp/load.$2"; fi
+}
+takeover() { api GET "/servers/$server/proxy/takeover" | body | jq -r "$1"; }
+readiness='[.sites[] | .host + "=" + .readiness] | sort | join(" ")'
+serial() { dsh "echo | openssl s_client -connect 127.0.0.1:443 -servername $1 2>/dev/null | openssl x509 -noout -serial"; }
+
+for app in "$one" "$two"; do follow "/jobs/$(api POST "/applications/$app/handover/switch" '{}' | body | jq -r .id)" "a switch before the takeover" succeeded; done
+[ "$(takeover '.holder + " " + (.blockers | length | tostring)')" = "coolify 0" ] || fail "the takeover before: $(api GET "/servers/$server/proxy/takeover")"
+[ "$(takeover "$readiness")" = "api.test=prepare notes.test=coolify one.test=prepare two.test=prepare" ] || fail "the sites before: $(takeover "$readiness")"
+r="$(api POST "/servers/$server/proxy/takeover" '{}')"; [ "$(status <<<"$r")" = 409 ] || fail "sites that would stop did not need a yes: $r"
+
+# Its automatic address has no certificate yet: Aethera would rightly ask the real Let's Encrypt for one after the takeover.
+for d in $(api GET "/domains?workloadId=$one" | body | jq -r '.items[] | select(.hostname | endswith("sslip.io")) | .id'); do api DELETE "/domains/$d" >/dev/null; done
+for s in one two api; do from_outside start $s; done
+sleep 2
+r="$(api POST "/servers/$server/proxy/takeover/prepare" '{}' | body)"
+[ "$(jq -r '(.domains | sort | join(" ")) + " " + (.problems | length | tostring)' <<<"$r")" = "api.test one.test two.test 0" ] || fail "preparing: $r"
+for d in $(jq -r '.deployments[].deploymentId' <<<"$r"); do follow "/deployments/$d" "a deployment with the address" running; done
+[ "$(takeover "$readiness")" = "api.test=ready notes.test=coolify one.test=ready two.test=ready" ] || fail "the sites after preparing: $(takeover "$readiness")"
+for s in one two api; do r="$(from_outside stop $s)"; no_loss "$r" aethera; info "$s: $r"; done
+ok "the applications have their addresses here, and no visitor noticed the deployments"
+
+before="$(serial one.test) $(serial two.test)"
+for round in $(seq 1 "${E2E_ROUNDS:-1}"); do
+[ "$round" = 1 ] || info "round $round"
+for s in one two api; do from_outside start $s; done; visitors start one one.test
+sleep 2
+follow "/jobs/$(api POST "/servers/$server/proxy/takeover" '{"leaveSites":true}' | body | jq -r .id)" "the takeover" succeeded
+sleep 2
+for s in one two api; do r="$(from_outside stop $s)"; no_loss "$r" aethera; grep -q " resets 0 .* certificates 1 " <<<"$r" || fail "connections were cut, or visitors saw another certificate: $r"; info "$s: $r"; done
+r="$(visitors stop one)"; no_loss "$r" aethera; info "one, from the server itself: $r"
+[ "$(serial one.test) $(serial two.test)" = "$before" ] || fail "the certificates changed: $before -> $(serial one.test) $(serial two.test)"
+[ "$(takeover .holder) $(dsh "docker inspect -f '{{.State.Running}}' coolify-proxy")" = "aethera false" ] || fail "who has the ports: $(takeover .holder)"
+dsh "docker port aethera-traefik 443 | grep -q ':443' && [ -z \"\$(docker ps -aq --filter name=interim)\" ]" || fail "the proxies after the takeover: $(D docker ps -a)"
+[ -z "$(D docker logs aethera-traefik 2>&1 | grep -i 'unable to obtain')" ] || fail "Aethera's proxy asked for a certificate: $(D docker logs aethera-traefik 2>&1 | grep -i 'unable to obtain')"
+[ "$(status <<<"$(api POST "/applications/$one/handover/revert" '{}')")" = 409 ] || fail "an application went back to a proxy without ports"
+ok "Aethera has ports 80 and 443 with the same certificates, and no visitor was refused"
+
+for s in one two api; do from_outside start $s; done
+sleep 2
+follow "/jobs/$(api POST "/servers/$server/proxy/takeover/revert" '{}' | body | jq -r .id)" "giving the ports back" succeeded
+sleep 2
+for s in one two api; do r="$(from_outside stop $s)"; no_loss "$r" aethera; info "$s: $r"; done
+[ "$(takeover .holder) $(serial one.test) $(serial two.test)" = "coolify $before" ] || fail "after giving the ports back: $(takeover .holder)"
+wait_for "the site that never moved" 20 "curl -fsSk -m 2 --resolve notes.test:443:127.0.0.1 https://notes.test/ | grep -q notes-of-coolify"
+ok "Coolify's proxy has the ports again, and no visitor was refused"
+done
 fi
 
 echo "handover e2e: all checks passed"
