@@ -159,6 +159,15 @@ public abstract class Workload : SoftDeletableEntity
     /// <summary>An automatic domain was created (or deliberately skipped) once: deleting it never brings it back (ADR 0011).</summary>
     public bool AutoDomainAssigned { get; set; }
 
+    /// <summary>The platform it was imported from (<c>coolify</c>), null for everything made here.</summary>
+    public string? ImportedFrom { get; set; }
+
+    /// <summary>
+    /// Its identifier there. Other workloads that came along still use it as a host name, so it stays a DNS alias in the environment's network
+    /// (<c>&lt;id&gt;</c>, or <c>&lt;service&gt;-&lt;id&gt;</c> for the services of a compose project), and importing it again is refused.
+    /// </summary>
+    public string? ImportedId { get; set; }
+
     /// <summary>
     /// Returns the next sequential deployment number. Concurrent allocations are rejected by the
     /// <c>xmin</c> concurrency token and by the unique (workload, number) index on deployments.

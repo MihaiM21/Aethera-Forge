@@ -4192,6 +4192,16 @@ namespace Aethera.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("environment_id");
 
+                    b.Property<string>("ImportedFrom")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("imported_from");
+
+                    b.Property<string>("ImportedId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("imported_id");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -4326,6 +4336,10 @@ namespace Aethera.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("CurrentDeploymentId")
                         .HasDatabaseName("ix_workloads_current_deployment_id");
+
+                    b.HasIndex("ImportedId")
+                        .HasDatabaseName("ix_workloads_imported_id")
+                        .HasFilter("imported_id IS NOT NULL");
 
                     b.HasIndex("ServerId")
                         .HasDatabaseName("ix_workloads_server_id");

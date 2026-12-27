@@ -89,7 +89,7 @@ public static class DeploymentSnapshotFactory
             Domains = w.Domains.Where(d => !d.IsDeleted).OrderBy(d => d.Hostname, StringComparer.Ordinal)
                 .Select(d => new DomainEntry(d.Hostname, d.PathPrefix, d.HttpsEnabled, d.TargetPort, d.ComposeService, d.RedirectTo, d.StripPathPrefix,
                     d.BasicAuthSecretId, null, d.DnsProviderId)).ToList(),
-            Networks = networks,
+            Networks = networks, FormerName = w.ImportedId,
             CustomLabels = w.CustomLabels.Count > 0 ? new Dictionary<string, string>(w.CustomLabels) : null,
         };
     }

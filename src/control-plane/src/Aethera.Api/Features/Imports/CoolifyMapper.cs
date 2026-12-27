@@ -11,12 +11,20 @@ namespace Aethera.Api.Features.Imports;
 internal sealed record ImportedVariable(string Key, string Value, bool IsSecret, bool IsBuildTime, bool IsRuntime);
 
 /// <summary>A domain Coolify serves the application on.</summary>
-internal sealed record ImportedDomain(string Hostname, string PathPrefix, bool Https, string? ComposeService);
+/// <param name="TargetPort">The container port, when the address in Coolify names one (<c>https://app.example.com:3000</c>).</param>
+internal sealed record ImportedDomain(string Hostname, string PathPrefix, bool Https, string? ComposeService, int? TargetPort = null);
 
 /// <summary>A Coolify application in Aethera's terms. <see cref="Unsupported"/> says why it cannot be created.</summary>
 internal sealed record ImportedApplication(
     CreateApplicationRequest Request, IReadOnlyList<ImportedVariable> Variables, IReadOnlyList<ImportedDomain> Domains,
-    IReadOnlyList<string> HiddenVariables, IReadOnlyList<string> Warnings, string? Unsupported);
+    IReadOnlyList<string> HiddenVariables, IReadOnlyList<string> Warnings, string? Unsupported)
+{
+    /// <summary>The host ports it publishes in Coolify.</summary>
+    public IReadOnlyList<string> PublishedPorts { get; init; } = [];
+
+    /// <summary>The services of its compose file, when Coolify gave the file out; null for a single container.</summary>
+    public IReadOnlyList<string>? ComposeServices { get; init; }
+}
 
 /// <summary>
 /// Translates what Coolify's API says about an application into what Aethera creates. Pure, and tolerant: a setting that has no
@@ -32,7 +40,8 @@ internal static partial class CoolifyMapper
 
     public static bool LooksSecret(string key, string value) => SecretName().IsMatch(key) || UrlWithPassword().IsMatch(value);
 
-    public static ImportedApplication Map(JsonObject application, JsonArray variables)
+    /// <param name="keepPorts">Publish the same host ports. Off, because on the same server Coolify still holds them.</param>
+    public static ImportedApplication Map(JsonObject application, JsonArray variables, bool keepPorts = false)
     {
         var warnings = new List<string>();
         var name = Text(application, "name") ?? Text(application, "uuid") ?? "application";
@@ -118,15 +127,35 @@ internal static partial class CoolifyMapper
 
         var (imported, hidden) = Variables(variables, warnings);
         var domains = Domains(application, kind, warnings);
+        var published = Text(application, "ports_mappings") is { } mapped && kind != ApplicationSourceKind.Compose
+            ? mapped.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToList() : [];
+        if (published.Count > 0 && !keepPorts) warnings.Add(CoolifyResourceMapper.PortsLeftOut(published));
+        IReadOnlyList<string>? services = kind == ApplicationSourceKind.Compose ? [] : null;
+        if (kind == ApplicationSourceKind.Compose && Text(application, "docker_compose_raw") is { } raw)
+        {
+            try
+            {
+                var file = CoolifyComposeFile.Convert(raw, keepPorts: true);
+                (services, published) = (file.Services, file.PublishedPorts.ToList());
+                if (published.Count > 0)
+                    warnings.Add($"Its compose file publishes {string.Join(", ", published)}. On the same server Coolify holds these ports, so it cannot be deployed while its Coolify copy runs.");
+            }
+            catch (Aethera.Api.Features.Resources.Trust.ComposeInvalidException)
+            {
+                // Read from the repository when it is deployed; what Coolify remembers of it only serves the hints above.
+            }
+        }
+
         var request = new CreateApplicationRequest
         {
             Name = name, SourceKind = JsonNamingPolicy.CamelCase.ConvertName(kind.ToString()), GitSource = git, Image = image, Compose = compose,
-            Build = build, Deploy = deploy, Runtime = Runtime(application, kind, warnings),
+            Build = build, Deploy = deploy, Runtime = Runtime(application, kind, keepPorts, warnings),
         };
-        return new(request, imported, domains, hidden, warnings, unsupported);
+        return new(request, imported, domains, hidden, warnings, unsupported) { PublishedPorts = published, ComposeServices = services };
     }
 
-    private static (IReadOnlyList<ImportedVariable>, IReadOnlyList<string>) Variables(JsonArray source, List<string> warnings)
+    /// <param name="generatedNotes">Point out the values Coolify generates (<c>SERVICE_*</c>); a service's own file is full of them.</param>
+    internal static (IReadOnlyList<ImportedVariable>, IReadOnlyList<string>) Variables(JsonArray source, List<string> warnings, bool generatedNotes = true)
     {
         var result = new Dictionary<string, ImportedVariable>(StringComparer.Ordinal);
         var hidden = new List<string>();
@@ -144,7 +173,7 @@ internal static partial class CoolifyMapper
             if (value.Length > EnvVarRules.MaxValueLength) { warnings.Add($"'{key}' is too long and was left out."); continue; }
             if (value.Contains("{{", StringComparison.Ordinal))
                 warnings.Add($"'{key}' refers to a Coolify shared variable: create it as a project or environment variable, or replace it.");
-            if (key.StartsWith("SERVICE_", StringComparison.Ordinal))
+            if (generatedNotes && key.StartsWith("SERVICE_", StringComparison.Ordinal))
                 warnings.Add($"'{key}' is one of the values Coolify generates; check that it is still right.");
 
             var build = Flag(item, "is_buildtime") ?? Flag(item, "is_build_time") ?? false;
@@ -155,7 +184,7 @@ internal static partial class CoolifyMapper
         return (result.Values.OrderBy(v => v.Key, StringComparer.Ordinal).ToList(), hidden.Distinct().Order(StringComparer.Ordinal).ToList());
     }
 
-    private static RuntimeRequest? Runtime(JsonObject application, ApplicationSourceKind kind, List<string> warnings)
+    private static RuntimeRequest? Runtime(JsonObject application, ApplicationSourceKind kind, bool keepPorts, List<string> warnings)
     {
         var ports = new List<PortRequest>();
         var exposed = (Text(application, "ports_exposes") ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
@@ -174,11 +203,11 @@ internal static partial class CoolifyMapper
             if (exposed is { } port)
             {
                 var published = mappings.FirstOrDefault(m => m.Container == port);
-                ports.Add(new PortRequest { ContainerPort = port, IsHttp = true, PublishedPort = published.Container == port ? published.Host : null });
+                ports.Add(new PortRequest { ContainerPort = port, IsHttp = true, PublishedPort = keepPorts && published.Container == port ? published.Host : null });
                 mappings.Remove(published);
             }
 
-            ports.AddRange(mappings.Select(m => new PortRequest { ContainerPort = m.Container, PublishedPort = m.Host, IsHttp = false }));
+            ports.AddRange(mappings.Select(m => new PortRequest { ContainerPort = m.Container, PublishedPort = keepPorts ? m.Host : null, IsHttp = false }));
         }
 
         HealthCheckRequest? health = null;
@@ -199,33 +228,40 @@ internal static partial class CoolifyMapper
                 };
         }
 
-        var memory = Bytes(Text(application, "limits_memory"));
-        var cpus = double.TryParse(Text(application, "limits_cpus"), NumberStyles.Float, CultureInfo.InvariantCulture, out var c) && c is > 0 and <= 1024 ? c : (double?)null;
-        var resources = memory is null && cpus is null ? null : new ResourceLimitsRequest { MemoryLimitBytes = memory, CpuLimitCores = cpus };
-
+        var resources = Limits(application);
         return ports.Count == 0 && health is null && resources is null ? null : new RuntimeRequest
         {
             Ports = ports.Count == 0 ? null : ports, HealthCheck = health, Resources = resources,
         };
     }
 
+    internal static ResourceLimitsRequest? Limits(JsonObject resource)
+    {
+        var memory = Bytes(Text(resource, "limits_memory"));
+        var cpus = double.TryParse(Text(resource, "limits_cpus"), NumberStyles.Float, CultureInfo.InvariantCulture, out var c) && c is > 0 and <= 1024 ? c : (double?)null;
+        return memory is null && cpus is null ? null : new ResourceLimitsRequest { MemoryLimitBytes = memory, CpuLimitCores = cpus };
+    }
+
+    /// <summary>Coolify's comma-separated addresses. A port in one is the container's: the site itself is always on 80 and 443.</summary>
+    internal static IEnumerable<ImportedDomain> DomainList(string? list, string? service, List<string> warnings)
+    {
+        foreach (var entry in (list ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (!Uri.TryCreate(entry, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            {
+                warnings.Add($"The domain '{entry}' was not understood.");
+                continue;
+            }
+
+            yield return new(uri.Host, uri.AbsolutePath, uri.Scheme == Uri.UriSchemeHttps, service, uri.IsDefaultPort ? null : uri.Port);
+        }
+    }
+
     private static IReadOnlyList<ImportedDomain> Domains(JsonObject application, ApplicationSourceKind kind, List<string> warnings)
     {
         var result = new List<ImportedDomain>();
 
-        void Add(string? list, string? service)
-        {
-            foreach (var entry in (list ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
-            {
-                if (!Uri.TryCreate(entry, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
-                {
-                    warnings.Add($"The domain '{entry}' was not understood.");
-                    continue;
-                }
-
-                result.Add(new(uri.Host, uri.AbsolutePath, uri.Scheme == Uri.UriSchemeHttps, service));
-            }
-        }
+        void Add(string? list, string? service) => result.AddRange(DomainList(list, service, warnings));
 
         if (kind != ApplicationSourceKind.Compose)
         {
@@ -261,7 +297,7 @@ internal static partial class CoolifyMapper
             ? v.GetValueKind() switch { JsonValueKind.String => v.GetValue<string>(), JsonValueKind.Number => v.ToJsonString(), _ => null }
             : null;
 
-    private static bool? Flag(JsonObject? o, string property) =>
+    internal static bool? Flag(JsonObject? o, string property) =>
         o?[property] is JsonValue v
             ? v.GetValueKind() switch
             {
@@ -272,9 +308,9 @@ internal static partial class CoolifyMapper
             }
             : null;
 
-    private static int? Number(string? value) => int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : null;
+    internal static int? Number(string? value) => int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : null;
 
-    private static int? Within(string? value, int min, int max) => Number(value) is { } n ? Math.Clamp(n, min, max) : null;
+    internal static int? Within(string? value, int min, int max) => Number(value) is { } n ? Math.Clamp(n, min, max) : null;
 
     private static string? Relative(string? path) => path?.Trim().Trim('/') is { Length: > 0 } p ? p : null;
 

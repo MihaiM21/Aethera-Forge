@@ -320,9 +320,10 @@ internal static class ServiceFactory
     /// (random strong passwords, encrypted with the master key) and linked as secret-backed environment variables; no value appears anywhere
     /// else.
     /// </summary>
+    /// <param name="withData">False leaves the template's variables and volumes out: an import brings its own.</param>
     public static Service Build(
         SecretVault vault, Guid org, ProjectEnvironment environment, Server server, ServiceTemplate template, string name, string slug,
-        string? description, string? version, string? imageOverride, JsonObject? config)
+        string? description, string? version, string? imageOverride, JsonObject? config, bool withData = true)
     {
         var chosen = ServiceTemplates.Version(template, version);
         config ??= new JsonObject();
@@ -347,6 +348,8 @@ internal static class ServiceFactory
 
         foreach (var port in template.Ports)
             service.Ports.Add(new WorkloadPort { WorkloadId = service.Id, ContainerPort = port.ContainerPort, Protocol = PortProtocol.Tcp, IsHttp = port.IsHttp });
+
+        if (!withData) return service;
 
         var shortId = service.Id.ToString("N")[^8..];
         foreach (var volume in template.Volumes)

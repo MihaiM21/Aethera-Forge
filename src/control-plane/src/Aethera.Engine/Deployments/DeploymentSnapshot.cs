@@ -37,6 +37,9 @@ public sealed record DeploymentSnapshot
     public List<DomainEntry> Domains { get; init; } = [];
     public List<NetworkEntry> Networks { get; init; } = [];
 
+    /// <summary>The identifier of an imported workload where it came from: still a host name for others that came along. Null for everything else and for previews.</summary>
+    public string? FormerName { get; init; }
+
     /// <summary>Extra container labels of the workload (administrators only), merged over the generated ones. Null in snapshots from before ADR 0010.</summary>
     public Dictionary<string, string>? CustomLabels { get; init; }
 

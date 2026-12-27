@@ -130,6 +130,9 @@ public static class DeploymentPlanBuilder
     /// </summary>
     public static DeploymentPlan Build(DeploymentSnapshot s, PlanContext c) => Build(s, c, null);
 
+    /// <summary>The host name an imported workload had before. A preview never answers to it: it belongs to the application it previews.</summary>
+    private static string? FormerName(DeploymentSnapshot s) => s.Preview is null ? s.FormerName : null;
+
     /// <param name="facts">The image about to run; null = not known yet (domains without a port are then left for the rebuild).</param>
     public static DeploymentPlan Build(DeploymentSnapshot s, PlanContext c, ImageFacts? facts)
     {
@@ -164,7 +167,11 @@ public static class DeploymentPlanBuilder
         var env = s.Env.Where(e => e.Runtime).Select(e => ToSpec(e, c)).ToList();
         var networks = new List<NetworkAttachmentSpec>();
         if (routes.Count > 0) networks.Add(new NetworkAttachmentSpec(c.ProxyNetwork));
-        foreach (var n in s.Networks) networks.Add(new NetworkAttachmentSpec(n.DockerName, n.Aliases.Count > 0 ? n.Aliases : null));
+        foreach (var n in s.Networks)
+        {
+            var aliases = n.DockerName == EnvironmentNetwork(s.EnvironmentId) && FormerName(s) is { } former ? n.Aliases.Append(former).Distinct().ToList() : n.Aliases;
+            networks.Add(new NetworkAttachmentSpec(n.DockerName, aliases.Count > 0 ? aliases : null));
+        }
 
         var container = new ContainerSpec("", name)
         {
@@ -488,6 +495,7 @@ public static class DeploymentPlanBuilder
                         // A preview answers to its own name only: the plain service name belongs to the application it previews.
                         if (s.Preview is null) aliases.Add(service);
                         aliases.Add($"{s.Slug}-{service}");
+                        if (FormerName(s) is { } former) aliases.Add($"{service}-{former}");
                     }
                     if (service == primary) aliases.AddRange(n.Aliases);
                     networks[n.DockerName] = aliases.Count > 0

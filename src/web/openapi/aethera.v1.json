@@ -7698,7 +7698,7 @@
         "tags": [
           "Imports"
         ],
-        "summary": "Create the chosen Coolify applications (nothing is deployed)",
+        "summary": "Create the chosen Coolify applications, services and databases (nothing is deployed)",
         "operationId": "importFromCoolify",
         "requestBody": {
           "content": {
@@ -24087,7 +24087,11 @@
           "secrets",
           "hiddenVariables",
           "warnings",
-          "unsupported"
+          "unsupported",
+          "volumes",
+          "scheduledTasks",
+          "publishedPorts",
+          "importedId"
         ],
         "type": "object",
         "properties": {
@@ -24163,6 +24167,33 @@
               "null",
               "string"
             ]
+          },
+          "volumes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "scheduledTasks": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "publishedPorts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "importedId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -24180,6 +24211,83 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "CoolifyDatabaseDto": {
+        "required": [
+          "sourceId",
+          "name",
+          "type",
+          "project",
+          "environment",
+          "templateKey",
+          "image",
+          "volumes",
+          "publicPort",
+          "warnings",
+          "unsupported",
+          "importedId"
+        ],
+        "type": "object",
+        "properties": {
+          "sourceId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "project": {
+            "type": "string"
+          },
+          "environment": {
+            "type": "string"
+          },
+          "templateKey": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "image": {
+            "type": "string"
+          },
+          "volumes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "publicPort": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "unsupported": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "importedId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -24216,6 +24324,24 @@
               "type": "string"
             }
           },
+          "databaseIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "serviceIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
           "gitCredentialId": {
             "type": [
               "null",
@@ -24224,6 +24350,12 @@
             "format": "uuid"
           },
           "includeDomains": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "includePublishedPorts": {
             "type": [
               "null",
               "boolean"
@@ -24281,29 +24413,17 @@
             "items": {
               "type": "string"
             }
-          }
-        }
-      },
-      "CoolifyOtherDto": {
-        "required": [
-          "name",
-          "type",
-          "project",
-          "environment"
-        ],
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string"
           },
-          "type": {
-            "type": "string"
+          "kind": {
+            "type": "string",
+            "default": "application"
           },
-          "project": {
-            "type": "string"
-          },
-          "environment": {
-            "type": "string"
+          "serviceId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -24325,17 +24445,128 @@
           "services": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/CoolifyOtherDto"
+              "$ref": "#/components/schemas/CoolifyServiceDto"
             }
           },
           "databases": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/CoolifyOtherDto"
+              "$ref": "#/components/schemas/CoolifyDatabaseDto"
             }
           },
           "truncated": {
             "type": "boolean"
+          }
+        }
+      },
+      "CoolifyServiceDto": {
+        "required": [
+          "sourceId",
+          "name",
+          "type",
+          "project",
+          "environment",
+          "images",
+          "domains",
+          "variables",
+          "secrets",
+          "hiddenVariables",
+          "volumes",
+          "scheduledTasks",
+          "publishedPorts",
+          "warnings",
+          "unsupported",
+          "importedId"
+        ],
+        "type": "object",
+        "properties": {
+          "sourceId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "project": {
+            "type": "string"
+          },
+          "environment": {
+            "type": "string"
+          },
+          "images": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "domains": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "variables": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "secrets": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "hiddenVariables": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "volumes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "scheduledTasks": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "publishedPorts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "unsupported": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "importedId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },

@@ -19,6 +19,14 @@ public sealed class FakeCoolify : ICoolifyApi
 
     public Dictionary<string, string> Lists { get; } = [];
 
+    /// <summary>A path that is not here answers 404, as an older Coolify without that part of the API does.</summary>
+    public Dictionary<string, string> Objects { get; } = [];
+
+    public Task<JsonObject> ObjectAsync(CoolifySource source, string path, CancellationToken cancellationToken) =>
+        Objects.TryGetValue(path, out var json)
+            ? Task.FromResult((JsonObject)JsonNode.Parse(json)!)
+            : throw new CoolifyException("Coolify answered 404.") { NotFound = true };
+
     public Task<JsonArray> ListAsync(CoolifySource source, string path, CancellationToken cancellationToken)
     {
         if (source.Token != Token) throw new CoolifyException("Coolify refused the token.");
