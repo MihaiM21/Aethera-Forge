@@ -24,11 +24,13 @@ const (
 	// CapBuildQuota (ADR 0012) is advertised when builds can run in the BuildKit builder container `aethera-buildkit` with the server's
 	// build limits. The control plane only sends BuildRequest.builder_limits to an agent that lists it.
 	CapBuildQuota = "build.quota"
-	CapCompose  = "compose.v2"
+	CapCompose    = "compose.v2"
 	// CapComposeGit (compose projects checked out of a Git repository, ComposeInspect) is advertised when compose is wired
 	// and the git CLI is installed.
 	CapComposeGit = "compose.git"
 	CapProxy      = "proxy.traefik"
+	// CapProxyPorts (ADR 0017): ProxyEnsure.http_port and https_port are honoured.
+	CapProxyPorts = "proxy.ports"
 )
 
 // logWriters opens a lossless log stream for a build/deploy operation. Output is masked with the secrets carried by the
@@ -263,7 +265,7 @@ func (d *Deps) phase3Capabilities() []string {
 		}
 	}
 	if d.Proxy != nil {
-		c = append(c, CapProxy)
+		c = append(c, CapProxy, CapProxyPorts)
 	}
 	return c
 }

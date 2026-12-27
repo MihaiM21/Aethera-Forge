@@ -1529,6 +1529,12 @@ type ProxyEnsure struct {
 	// domain). Written next to the static config and reloaded live: a change
 	// never recreates the proxy container. Empty = no dynamic routes.
 	DynamicConfig []byte `protobuf:"bytes,8,opt,name=dynamic_config,json=dynamicConfig,proto3" json:"dynamic_config,omitempty"`
+	// Host ports the proxy is published on; 0 = 80 and 443. Other ports let it run
+	// next to a proxy that still holds 80 and 443 (ADR 0017). Agents without the
+	// capability "proxy.ports" ignore these fields, so the control plane never
+	// sends such a command to them.
+	HttpPort      uint32 `protobuf:"varint,9,opt,name=http_port,json=httpPort,proto3" json:"http_port,omitempty"`
+	HttpsPort     uint32 `protobuf:"varint,10,opt,name=https_port,json=httpsPort,proto3" json:"https_port,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1617,6 +1623,20 @@ func (x *ProxyEnsure) GetDynamicConfig() []byte {
 		return x.DynamicConfig
 	}
 	return nil
+}
+
+func (x *ProxyEnsure) GetHttpPort() uint32 {
+	if x != nil {
+		return x.HttpPort
+	}
+	return 0
+}
+
+func (x *ProxyEnsure) GetHttpsPort() uint32 {
+	if x != nil {
+		return x.HttpsPort
+	}
+	return 0
 }
 
 type ProxyEnsureResult struct {
@@ -2676,7 +2696,7 @@ const file_aethera_agent_v1_commands_proto_rawDesc = "" +
 	"\alatency\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\alatency\x12\x16\n" +
 	"\x06detail\x18\x05 \x01(\tR\x06detail\x129\n" +
 	"\n" +
-	"checked_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tcheckedAt\"\x8a\x02\n" +
+	"checked_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tcheckedAt\"\xc6\x02\n" +
 	"\vProxyEnsure\x12\x1a\n" +
 	"\bprovider\x18\x01 \x01(\tR\bprovider\x12\x14\n" +
 	"\x05image\x18\x02 \x01(\tR\x05image\x12\x18\n" +
@@ -2685,7 +2705,11 @@ const file_aethera_agent_v1_commands_proto_rawDesc = "" +
 	"\x03env\x18\x05 \x03(\v2\x18.aethera.agent.v1.EnvVarR\x03env\x12\x18\n" +
 	"\anetwork\x18\x06 \x01(\tR\anetwork\x12*\n" +
 	"\x11restart_on_change\x18\a \x01(\bR\x0frestartOnChange\x12%\n" +
-	"\x0edynamic_config\x18\b \x01(\fR\rdynamicConfig\"\xc5\x01\n" +
+	"\x0edynamic_config\x18\b \x01(\fR\rdynamicConfig\x12\x1b\n" +
+	"\thttp_port\x18\t \x01(\rR\bhttpPort\x12\x1d\n" +
+	"\n" +
+	"https_port\x18\n" +
+	" \x01(\rR\thttpsPort\"\xc5\x01\n" +
 	"\x11ProxyEnsureResult\x12\x1a\n" +
 	"\bprovider\x18\x01 \x01(\tR\bprovider\x12!\n" +
 	"\fcontainer_id\x18\x02 \x01(\tR\vcontainerId\x12\x18\n" +

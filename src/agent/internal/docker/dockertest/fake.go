@@ -41,6 +41,8 @@ type Fake struct {
 	BlockList chan struct{}
 	// PullErr, when set, fails ImagePull.
 	PullErr error
+	// StartErr, when set, decides whether ContainerStart of a container fails.
+	StartErr func(c *agentv1.ContainerInfo) error
 	// ExecFunc and HelperFunc script ContainerExec and RunHelper; Execs and
 	// Helpers record the calls (they contain env values: tests only).
 	ExecFunc   func(ctx context.Context, spec docker.ExecSpec) (int, error)
@@ -200,7 +202,7 @@ func (f *Fake) ContainerCreate(_ context.Context, spec *agentv1.ContainerSpec) (
 	id := fmt.Sprintf("c%03d", f.nextID)
 	f.Containers[id] = &agentv1.ContainerInfo{
 		Id: id, Name: spec.GetName(), Image: spec.GetImage(), State: agentv1.ContainerState_CONTAINER_STATE_CREATED,
-		CreatedAt: timestamppb.Now(), Labels: spec.GetLabels(),
+		CreatedAt: timestamppb.Now(), Labels: spec.GetLabels(), Ports: spec.GetPorts(),
 	}
 	f.Created = append(f.Created, proto.Clone(spec).(*agentv1.ContainerSpec))
 	return id, nil, nil
@@ -233,6 +235,16 @@ func (f *Fake) setState(ref string, st agentv1.ContainerState, verb string) erro
 }
 
 func (f *Fake) ContainerStart(_ context.Context, ref string) error {
+	if f.StartErr != nil {
+		f.mu.Lock()
+		c := f.find(ref)
+		f.mu.Unlock()
+		if c != nil {
+			if err := f.StartErr(c); err != nil {
+				return err
+			}
+		}
+	}
 	return f.setState(ref, agentv1.ContainerState_CONTAINER_STATE_RUNNING, "ContainerStart")
 }
 
