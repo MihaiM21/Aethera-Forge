@@ -174,6 +174,15 @@ public abstract class Workload : SoftDeletableEntity
     /// </summary>
     public string? ImportedId { get; set; }
 
+    /// <summary>When the data of its copy there was copied here (ADR 0020). From then on this one owns the data and the former host name.</summary>
+    public DateTimeOffset? DataMovedAt { get; set; }
+
+    /// <summary>
+    /// The containers of that copy a move of the data stopped, to be started again on the way back. Set without <see cref="DataMovedAt"/>, the move
+    /// is under way or stopped half way.
+    /// </summary>
+    public List<string>? FormerContainers { get; set; }
+
     /// <summary>
     /// Returns the next sequential deployment number. Concurrent allocations are rejected by the
     /// <c>xmin</c> concurrency token and by the unique (workload, number) index on deployments.

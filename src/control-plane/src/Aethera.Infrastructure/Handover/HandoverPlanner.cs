@@ -25,6 +25,14 @@ public enum HandoverState
 /// <param name="DataPaths">Writable volumes and folders it keeps data in.</param>
 public sealed record FormerContainer(string Name, string? Service, string Image, bool Running, bool Routed, IReadOnlyList<string> DataPaths);
 
+/// <summary>A volume of the copy in Coolify and the one here that gets its data (ADR 0020).</summary>
+/// <param name="Path">Where the application sees it, in both.</param>
+public sealed record DataVolume(string Container, string? Service, string Path, string Source, string Target);
+
+/// <summary>A port of the server on which Coolify lets connections in to this workload.</summary>
+/// <param name="ContainerPort">0 when Coolify forwards it through a proxy of its own: it is the workload's main port then.</param>
+public sealed record FormerPort(int HostPort, int ContainerPort, bool Loopback);
+
 /// <summary>One address of a site, for requests through the proxy.</summary>
 /// <param name="InnerPath">The path the application itself sees: the proxy may take the prefix off.</param>
 public sealed record HandoverSite(string Scheme, string Host, string Path, string InnerPath = "/");
@@ -45,11 +53,21 @@ public sealed record HandoverPair(
 
 /// <summary>What a server's containers say about the handover of one application.</summary>
 /// <param name="Blockers">Why a switch cannot be done now; empty = it can.</param>
-/// <param name="DataBlocker">Set when the only thing in the way is data in Coolify's volumes, which the caller may choose to leave behind.</param>
+/// <param name="DataBlocker">Set when Coolify's copy keeps data that cannot be copied, which the caller may choose to leave behind.</param>
 /// <param name="ProxyPorts">The host ports of Coolify's proxy for HTTP and HTTPS.</param>
 public sealed record HandoverPlan(
     HandoverState State, IReadOnlyList<FormerContainer> Former, IReadOnlyList<HandoverPair> Pairs, IReadOnlyList<string> Blockers, string? DataBlocker,
-    IReadOnlyList<string> Warnings, (int Http, int Https) ProxyPorts);
+    IReadOnlyList<string> Warnings, (int Http, int Https) ProxyPorts)
+{
+    /// <summary>What a switch copies.</summary>
+    public IReadOnlyList<DataVolume> Volumes { get; init; } = [];
+
+    /// <summary>The ports Coolify publishes for this workload while its copy runs.</summary>
+    public IReadOnlyList<FormerPort> Ports { get; init; } = [];
+
+    /// <summary>The container through which Coolify opens a database to the outside; it holds a port. Null when it does not run.</summary>
+    public string? PortProxy { get; init; }
+}
 
 /// <summary>
 /// Reads from the containers of a server how an application that was imported from Coolify can take its visitors over (ADR 0019). Pure: Docker is
@@ -71,12 +89,18 @@ public static partial class HandoverPlanner
     /// <summary>On the bridge: every container of the application that Coolify ran, to be started again on the way back.</summary>
     public const string FormerLabel = "aethera.handover.former";
 
+    /// <summary>How long visitors wait for an application whose data is being copied.</summary>
+    public static readonly TimeSpan HoldTime = TimeSpan.FromMinutes(30);
+
     private const string BridgeRole = "bridge";
     private const string GuardRole = "guard";
     private const string LeaveRole = "leave";
 
     [GeneratedRegex(@"\{\{\s*upstreams(?:\s+(?:https?|h2c))?(?:\s+(?<port>[0-9]{1,5}))?\s*\}\}")]
     private static partial Regex Upstreams();
+
+    [GeneratedRegex(@"\A[0-9a-f]{64}\z")]
+    private static partial Regex AnonymousVolume();
 
     [GeneratedRegex(@"\A(?<site>caddy(?:_[0-9]+)?)(?:\.(?<parents>.+))?\.(?:[0-9]+_)?reverse_proxy\z")]
     private static partial Regex ReverseProxyKey();
@@ -91,13 +115,21 @@ public static partial class HandoverPlanner
         var proxy = containers.FirstOrDefault(c => Name(c) == ProxyContainer);
         var bridges = mine.Count(c => c.Labels.GetValueOrDefault("aethera.role") == BridgeRole && c.State == ContainerRunState.Running);
         var guards = mine.Count(c => c.Labels.GetValueOrDefault("aethera.role") == GuardRole && c.State == ContainerRunState.Running);
-        var state = mine.Count == 0 ? HandoverState.Coolify : bridges > 0 && bridges == guards && mine.Count == bridges + guards ? HandoverState.Aethera : HandoverState.Unfinished;
+        var copying = workload is { FormerContainers.Count: > 0, DataMovedAt: null };
+        var state = copying ? HandoverState.Unfinished
+            : mine.Count == 0 ? workload.DataMovedAt is null ? HandoverState.Coolify : HandoverState.Aethera
+            : bridges > 0 && bridges == guards && mine.Count == bridges + guards ? HandoverState.Aethera : HandoverState.Unfinished;
 
         var described = former.Select(c => Describe(c, id)).ToList();
         var blockers = new List<string>();
         var warnings = new List<string>();
         var pairs = new List<HandoverPair>();
-        if (proxy is null || proxy.State != ContainerRunState.Running)
+        var routed = described.Any(c => c.Routed);
+        if (!routed)
+        {
+            // Nobody comes in through the proxy: a database, a worker. It takes its place by its name.
+        }
+        else if (proxy is null || proxy.State != ContainerRunState.Running)
         {
             blockers.Add("Coolify's proxy (coolify-proxy) does not run on this server.");
         }
@@ -128,29 +160,93 @@ public static partial class HandoverPlanner
         if (state == HandoverState.Aethera)
         {
             if (described.Any(c => c.Running))
-                warnings.Add("Coolify started its copy again (a deployment there does that). It gets no visitors, but it runs: switch off automatic deployments of this application in Coolify and stop it.");
+                warnings.Add(workload is Application
+                    ? "Coolify started its copy again (a deployment there does that). It gets no visitors, but it runs: switch off automatic deployments of this application in Coolify and stop it."
+                    : "Coolify started its copy again, and what connects by name can reach either of the two. Stop it in Coolify.");
         }
         else
         {
-            if (!deployed) blockers.Add("Deploy the application in Aethera first: it takes over once it runs there.");
-            if (described.Count == 0) blockers.Add("Coolify has no container of this application on this server.");
-            else if (proxy is not null && described.All(c => !c.Routed)) blockers.Add("Coolify's proxy sends no visitors to this application: there is nothing to switch. Stop it in Coolify when you no longer need it.");
-            if (deployed && described.Any(c => c.Running))
+            if (!deployed && workload is Application) blockers.Add("Deploy the application in Aethera first: it takes over once it runs there.");
+            if (described.Count == 0) blockers.Add($"Coolify has no container of this {(workload is Application ? "application" : "service")} on this server.");
+            else if (!routed && workload is Application && described.All(c => c.DataPaths.Count == 0)) blockers.Add("Coolify's proxy sends no visitors to this application: there is nothing to switch. Stop it in Coolify when you no longer need it.");
+            if (deployed && workload is Application && described.Any(c => c.Running))
                 warnings.Add("Both copies run now. Background jobs and queue workers of this application run twice until you switch.");
         }
 
-        var data = described.Where(c => c.DataPaths.Count > 0).Select(c => $"{c.Name} ({string.Join(", ", c.DataPaths)})").ToList();
-        var dataBlocker = state == HandoverState.Aethera || data.Count == 0 ? null
-            : $"Coolify's copy keeps data on the server that is not in Aethera: {string.Join("; ", data)}.";
-        return new(state, described, pairs, blockers, dataBlocker, warnings, (Published(proxy, 80), Published(proxy, 443)));
+        var volumes = new List<DataVolume>();
+        var stuck = new List<string>();
+        if (state != HandoverState.Aethera)
+        {
+            foreach (var (container, info) in former.Zip(described))
+                foreach (var m in container.Mounts.Where(IsData).OrderBy(m => m.Target, StringComparer.Ordinal))
+                {
+                    if (m.Type == MountKind.Volume && VolumeHere(workload, info.Service, m.Target, containers) is { } target)
+                        volumes.Add(new(info.Name, info.Service, m.Target, m.Source, target));
+                    else if (m.Type == MountKind.Bind)
+                        stuck.Add($"{info.Name} ({m.Target}, the folder {m.Source})");
+                    else if (!AnonymousVolume().IsMatch(m.Source))
+                        stuck.Add($"{info.Name} ({m.Target}: no volume here has that path)");
+                }
+
+            foreach (var shared in containers.Where(c => c.State == ContainerRunState.Running && !former.Contains(c)
+                                                         && c.Mounts.Any(m => m.Type == MountKind.Volume && !m.ReadOnly && volumes.Any(v => v.Source == m.Source))))
+                warnings.Add($"{Name(shared)} writes to the same volume and is not part of this move: what it writes afterwards stays in Coolify's volume.");
+        }
+
+        var dataBlocker = stuck.Count == 0 ? null : $"Coolify's copy keeps data on the server that is not in Aethera and cannot be copied: {string.Join("; ", stuck)}.";
+        var portProxy = containers.FirstOrDefault(c => IsPortProxy(c, id) && c.State == ContainerRunState.Running);
+        return new(state, described, pairs, blockers, dataBlocker, warnings, (Published(proxy, 80), Published(proxy, 443)))
+        {
+            Volumes = [.. volumes.DistinctBy(v => (v.Source, v.Target))], PortProxy = portProxy is null ? null : Name(portProxy),
+            Ports =
+            [
+                .. (portProxy is null ? [] : HostPorts(portProxy).Select(p => new FormerPort(p.HostPort, 0, p.HostIp == "127.0.0.1")))
+                    .Concat(former.Where(c => c.State == ContainerRunState.Running).SelectMany(HostPorts).Select(p => new FormerPort(p.HostPort, p.ContainerPort, p.HostIp == "127.0.0.1")))
+                    .DistinctBy(p => p.HostPort).OrderBy(p => p.HostPort),
+            ],
+        };
     }
+
+    private static IEnumerable<PortMappingSpec> HostPorts(DockerContainer c) => c.Ports.Where(p => p.HostPort > 0 && p.Protocol != PortProtocolKind.Udp);
+
+    /// <summary>The nginx with which Coolify opens a database to the outside.</summary>
+    private static bool IsPortProxy(DockerContainer c, string id) => id.Length > 0 && Name(c) == id + "-proxy" && !c.Labels.ContainsKey("aethera.managed");
+
+    private static bool IsData(VolumeMountSpec m) =>
+        m.Type is MountKind.Volume or MountKind.Bind && !m.ReadOnly && !m.Source.EndsWith("docker.sock", StringComparison.Ordinal);
+
+    /// <summary>The Docker volume this workload mounts at <paramref name="path"/>. Compose names its volumes itself, so its containers are asked.</summary>
+    private static string? VolumeHere(Workload workload, string? service, string path, IReadOnlyList<DockerContainer> containers)
+    {
+        bool Same(string other) => other.TrimEnd('/') == path.TrimEnd('/');
+        return workload is Application { SourceKind: ApplicationSourceKind.Compose }
+            ? Own(workload, containers).Where(c => c.Labels.GetValueOrDefault("com.docker.compose.service") == service).SelectMany(c => c.Mounts)
+                .FirstOrDefault(m => m.Type == MountKind.Volume && !m.ReadOnly && Same(m.Target))?.Source
+            : workload.Volumes.FirstOrDefault(v => string.IsNullOrEmpty(v.HostPath) && !v.ReadOnly && Same(v.MountPath)) is { } volume
+                ? VolumeNames.DockerName(workload.Slug, workload.Id, volume.Name) : null;
+    }
+
+    /// <summary>The containers of the workload here, running or not, without those of previews.</summary>
+    public static IEnumerable<DockerContainer> Own(Workload workload, IReadOnlyList<DockerContainer> containers) =>
+        containers.Where(c => c.Labels.GetValueOrDefault("aethera.workload") == workload.Id.ToString() && !c.Labels.ContainsKey("aethera.preview"));
+
+    /// <summary>
+    /// Coolify still runs a copy that keeps data. Until that data has moved the former host name belongs to it: a copy here that is empty must not
+    /// answer to it.
+    /// </summary>
+    public static bool KeepsData(string id, IReadOnlyList<DockerContainer> containers) =>
+        containers.Any(c => c.State == ContainerRunState.Running && IsFormer(c, id) && c.Mounts.Any(IsData));
+
+    /// <summary>The containers of the copy in Coolify, running or not, and the compose service each runs.</summary>
+    public static IEnumerable<(DockerContainer Container, string? Service)> FormerOf(string id, IReadOnlyList<DockerContainer> containers) =>
+        containers.Where(c => IsFormer(c, id)).Select(c => (c, Describe(c, id).Service));
 
     /// <summary>A container Coolify runs for this resource itself, not for a pull request.</summary>
     private static bool IsFormer(DockerContainer c, string id)
     {
         if (id.Length == 0 || c.Labels.ContainsKey("aethera.managed")) return false;
         if (c.Labels.GetValueOrDefault("coolify.pullRequestId") is { Length: > 0 } pr && pr != "0") return false;
-        if (c.Labels.GetValueOrDefault("coolify.managed") != "true") return false;
+        if (c.Labels.GetValueOrDefault("coolify.managed") != "true" || IsPortProxy(c, id)) return false;
         return c.Labels.GetValueOrDefault("coolify.applicationUuid") == id || c.Labels.GetValueOrDefault("coolify.serviceUuid") == id
                || Name(c).Split('-').Contains(id, StringComparer.Ordinal);
     }
@@ -161,8 +257,7 @@ public static partial class HandoverPlanner
         // <uuid>-<time> for one container, <service>-<uuid>[-<time>] for the services of a compose file.
         var at = name.IndexOf("-" + id, StringComparison.Ordinal);
         var service = at > 0 ? name[..at] : null;
-        var data = c.Mounts.Where(m => m.Type is MountKind.Volume or MountKind.Bind && !m.ReadOnly && !m.Source.EndsWith("docker.sock", StringComparison.Ordinal))
-            .Select(m => m.Target).Order(StringComparer.Ordinal).ToList();
+        var data = c.Mounts.Where(IsData).Select(m => m.Target).Order(StringComparer.Ordinal).ToList();
         return new(name, service, c.Image, c.State == ContainerRunState.Running, c.Labels.Any(l => IsRoute(l.Key, l.Value)), data);
     }
 
@@ -228,16 +323,19 @@ public static partial class HandoverPlanner
 
     /// <summary>The running container of the application here that takes over from <paramref name="pair"/>, null when there is none.</summary>
     public static DockerContainer? Successor(Workload workload, HandoverPair pair, IReadOnlyList<DockerContainer> containers) =>
-        containers.FirstOrDefault(c => c.State == ContainerRunState.Running && c.Labels.GetValueOrDefault("aethera.workload") == workload.Id.ToString()
-            && !c.Labels.ContainsKey("aethera.preview")
+        Own(workload, containers).FirstOrDefault(c => c.State == ContainerRunState.Running
             && (workload is not Application { SourceKind: ApplicationSourceKind.Compose } || c.Labels.GetValueOrDefault("com.docker.compose.service") == pair.Former.Service));
 
     internal static string Name(DockerContainer c) => c.Name.TrimStart('/');
 
     /// <summary>The container of the bridge. <paramref name="image"/> is the agent's, whose binary is the forwarder.</summary>
-    public static ContainerSpec BridgeSpec(Workload workload, HandoverPair pair, IEnumerable<string> former, string image) =>
+    /// <param name="hold">The application here does not run yet: visitors wait for it, up to <see cref="HoldTime"/>.</param>
+    public static ContainerSpec BridgeSpec(Workload workload, HandoverPair pair, IEnumerable<string> former, string image, bool hold = false) =>
         Spec(workload, pair.BridgeName, image, BridgeRole,
-            ["bridge", "--target", pair.Target, "--ports", string.Join(',', pair.Ports), "--health-port", HealthPort.ToString(CultureInfo.InvariantCulture)],
+            [
+                "bridge", "--target", pair.Target, "--ports", string.Join(',', pair.Ports), "--health-port", HealthPort.ToString(CultureInfo.InvariantCulture),
+                .. hold ? (IEnumerable<string>)["--hold", $"{HoldTime.TotalMinutes:0}m"] : [],
+            ],
             pair.BridgeLabels, new Dictionary<string, string> { [FormerLabel] = string.Join(',', former) })
         with { Networks = [.. pair.Networks.Append(DeploymentPlanBuilder.EnvironmentNetwork(workload.EnvironmentId)).Distinct().Select(n => new NetworkAttachmentSpec(n))] };
 

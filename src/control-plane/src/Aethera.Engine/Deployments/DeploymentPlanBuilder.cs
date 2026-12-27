@@ -29,6 +29,9 @@ public sealed class PlanContext
     /// <summary>Rollback: run this image from the server's own store instead of building or pulling.</summary>
     public string? ExistingImage { get; init; }
 
+    /// <inheritdoc cref="DeploymentPlan.Takeover"/>
+    public DataTakeoverSteps? Takeover { get; init; }
+
     public required IProxyProvider Proxy { get; init; }
     public string ProxyNetwork { get; init; } = "aethera-proxy";
     public Action<LogEntry>? OnLog { get; init; }
@@ -207,7 +210,7 @@ public static class DeploymentPlanBuilder
         var liveness = s.Runtime.HealthType == HealthCheckType.None && facts is not null;
         var common = new DeploymentPlan
         {
-            ServerId = c.ServerId, Container = container, PreviousContainer = c.PreviousContainer, Networks = allNetworks, Hooks = s.Hooks,
+            ServerId = c.ServerId, Container = container, PreviousContainer = c.PreviousContainer, Networks = allNetworks, Hooks = s.Hooks, Takeover = c.Takeover,
             InternalNetworks = s.Networks.Where(n => n.Internal).Select(n => n.DockerName).ToHashSet(),
             JobId = c.JobId, OrganizationId = c.OrganizationId, OnLog = c.OnLog,
             HealthFor = health,
@@ -252,7 +255,7 @@ public static class DeploymentPlanBuilder
             ServerId = p.ServerId, Container = p.Container, PreviousContainer = p.PreviousContainer, Networks = p.Networks, InternalNetworks = p.InternalNetworks, JobId = p.JobId,
             OrganizationId = p.OrganizationId, OnLog = p.OnLog, HealthFor = p.HealthFor, HealthTimeout = p.HealthTimeout, HealthInterval = p.HealthInterval,
             HealthRetries = p.HealthRetries, HealthStartPeriod = p.HealthStartPeriod, HealthSuccessThreshold = p.HealthSuccessThreshold, StopTimeout = p.StopTimeout,
-            DetectedPort = p.DetectedPort, WriteLog = p.WriteLog, Narrate = p.Narrate, WithImage = p.WithImage, Hooks = p.Hooks,
+            DetectedPort = p.DetectedPort, WriteLog = p.WriteLog, Narrate = p.Narrate, WithImage = p.WithImage, Hooks = p.Hooks, Takeover = p.Takeover,
             ImageReference = imageReference, LocalImage = local, PullAuth = pullAuth, Build = build, PullPolicy = pullPolicy,
         };
 
@@ -537,7 +540,7 @@ public static class DeploymentPlanBuilder
         var allNetworks = s.Networks.Select(n => n.DockerName).Concat(routes.Count > 0 ? [c.ProxyNetwork] : []).Distinct().ToList();
         return new DeploymentPlan
         {
-            ServerId = c.ServerId, JobId = c.JobId, OrganizationId = c.OrganizationId, OnLog = c.OnLog, PreviousContainer = c.PreviousContainer, Hooks = s.Hooks,
+            ServerId = c.ServerId, JobId = c.JobId, OrganizationId = c.OrganizationId, OnLog = c.OnLog, PreviousContainer = c.PreviousContainer, Hooks = s.Hooks, Takeover = c.Takeover,
             Networks = allNetworks, InternalNetworks = s.Networks.Where(n => n.Internal).Select(n => n.DockerName).ToHashSet(),
             Compose = project with { OverrideFile = overrideFile, Env = interpolation, RegistryAuths = c.Registry is null ? null : [c.Registry] },
         };

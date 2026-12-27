@@ -14,6 +14,9 @@ public sealed class DeployPayload
     /// deployment's server when it starts and, when the deployment ended, removes the old containers or puts the workload back (<see cref="WorkloadMoves"/>).
     /// </summary>
     public Guid? MoveFromServerId { get; set; }
+
+    /// <summary>Set when the deployment takes the place and the data of the workload's copy in Coolify (ADR 0020).</summary>
+    public Handover.DataTakeoverRequest? TakeOver { get; set; }
 }
 
 public enum LifecycleAction
@@ -97,6 +100,18 @@ public sealed class DeploymentService(AetheraDbContext db, IJobQueue jobs, ICloc
         return await QueueAsync(applicationId, DeploymentTrigger.Manual, null, pinned is null ? null : new DeploymentRequestInfo(ImageTag: pinned), targetServerId, ct);
     }
 
+    /// <summary>
+    /// Queues the deployment that takes over from the workload's copy in Coolify, with its data (ADR 0020). It runs the version that runs here now, if
+    /// one does: that is the one that was tried out.
+    /// </summary>
+    public async Task<QueuedDeployment> TakeOverAsync(Guid applicationId, Handover.DataTakeoverRequest request, CancellationToken ct = default)
+    {
+        var current = await db.Deployments.AsNoTracking().Where(d => db.Workloads.Any(w => w.Id == applicationId && w.CurrentDeploymentId == d.Id))
+            .Select(d => new { d.Ref, d.CommitSha, d.CommitMessage, d.CommitAuthor, d.ImageTag }).FirstOrDefaultAsync(ct);
+        return await QueueAsync(applicationId, DeploymentTrigger.Manual, null,
+            current is null ? null : new DeploymentRequestInfo(current.Ref, current.CommitSha, current.CommitMessage, current.CommitAuthor, current.ImageTag), null, ct, request);
+    }
+
     /// <summary>Queues a rollback that re-applies the frozen configuration and image of <paramref name="targetDeploymentId"/>.</summary>
     public async Task<QueuedDeployment> RollbackAsync(Guid applicationId, Guid targetDeploymentId, CancellationToken ct = default)
     {
@@ -127,7 +142,8 @@ public sealed class DeploymentService(AetheraDbContext db, IJobQueue jobs, ICloc
         await db.Servers.AsNoTracking().Where(s => s.Id == serverId).Select(s => s.OrganizationId).FirstAsync(ct);
 
     private async Task<QueuedDeployment> QueueAsync(
-        Guid applicationId, DeploymentTrigger trigger, Guid? rollbackOf, DeploymentRequestInfo? info, Guid? moveToServerId, CancellationToken ct)
+        Guid applicationId, DeploymentTrigger trigger, Guid? rollbackOf, DeploymentRequestInfo? info, Guid? moveToServerId, CancellationToken ct,
+        Handover.DataTakeoverRequest? takeOver = null)
     {
         // The application row is also written by the running deployment (status), and two requests may race for the next number: retry on the
         // xmin conflict with a clean tracker, the unique (workload, number) index being the final guard.
@@ -161,7 +177,7 @@ public sealed class DeploymentService(AetheraDbContext db, IJobQueue jobs, ICloc
                 await db.SaveChangesAsync(ct);
 
                 var job = await jobs.EnqueueAsync(new JobRequest(DeployJobType, new DeployPayload
-                    { DeploymentId = deployment.Id, MoveFromServerId = moveToServerId is null ? null : app.ServerId })
+                    { DeploymentId = deployment.Id, MoveFromServerId = moveToServerId is null ? null : app.ServerId, TakeOver = takeOver })
                 {
                     OrganizationId = await OrganizationOfAsync(app.ServerId, ct), Resource = new JobResource("application", app.Id), LockKey = LockKey(app.Id),
                     MaxAttempts = DeployMaxAttempts,

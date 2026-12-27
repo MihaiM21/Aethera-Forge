@@ -4174,6 +4174,10 @@ namespace Aethera.Infrastructure.Persistence.Migrations
                         .HasColumnName("custom_labels")
                         .HasDefaultValueSql("'{}'::jsonb");
 
+                    b.Property<DateTimeOffset?>("DataMovedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("data_moved_at");
+
                     b.Property<DateTimeOffset?>("DeletedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("deleted_at");
@@ -4195,6 +4199,10 @@ namespace Aethera.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("EnvironmentId")
                         .HasColumnType("uuid")
                         .HasColumnName("environment_id");
+
+                    b.PrimitiveCollection<List<string>>("FormerContainers")
+                        .HasColumnType("text[]")
+                        .HasColumnName("former_containers");
 
                     b.Property<string>("ImportedFrom")
                         .HasMaxLength(32)

@@ -184,9 +184,8 @@ public sealed class HandoverFixture : IDisposable
         {
             services.RemoveAll<IServerTransport>();
             services.AddSingleton<IServerTransport>(Transport);
-            var handler = services.Single(d => d.ServiceType == typeof(IJobHandler) && d.ImplementationType == typeof(HandoverJobHandler));
-            services.Remove(handler);
-            services.AddSingleton<IJobHandler>(new HandoverJobHandler { Settle = TimeSpan.Zero, ArrivalTimeout = TimeSpan.FromSeconds(1) });
+            services.RemoveAll<HandoverTiming>();
+            services.AddSingleton(new HandoverTiming(TimeSpan.Zero, TimeSpan.FromSeconds(1)));
         }));
     }
 

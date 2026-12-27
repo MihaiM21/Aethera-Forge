@@ -66,7 +66,7 @@ public sealed record UpdateServiceRequest
 public sealed record ServiceResponse(
     Guid Id, string Name, string Slug, string? Description, Guid ProjectId, Guid EnvironmentId, Guid ServerId, string TemplateKey,
     string? TemplateVersion, string Image, JsonNode? Config, WorkloadStatusResponse State, RuntimeResponse Runtime,
-    DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, IReadOnlyList<string>? Warnings = null);
+    DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, IReadOnlyList<string>? Warnings = null, string? ImportedFrom = null);
 
 public sealed record ServiceSummary(
     Guid Id, string Name, string Slug, string? Description, Guid ProjectId, Guid EnvironmentId, Guid ServerId, string TemplateKey,
@@ -288,7 +288,7 @@ internal static class ServiceEndpoints
 
     internal static ServiceResponse ToResponse(Service s, IReadOnlyList<string>? warnings = null) => new(
         s.Id, s.Name, s.Slug, s.Description, s.Environment.ProjectId, s.EnvironmentId, s.ServerId, s.TemplateKey, s.TemplateVersion, s.Image,
-        JsonNode.Parse(s.ConfigJson), WorkloadSupport.StatusOf(s), RuntimeMapper.ToResponse(s), s.CreatedAt, s.UpdatedAt, warnings ?? []);
+        JsonNode.Parse(s.ConfigJson), WorkloadSupport.StatusOf(s), RuntimeMapper.ToResponse(s), s.CreatedAt, s.UpdatedAt, warnings ?? [], s.ImportedFrom);
 
     private static ServiceSummary ToSummary(Service s) => new(
         s.Id, s.Name, s.Slug, s.Description, s.Environment.ProjectId, s.EnvironmentId, s.ServerId, s.TemplateKey, s.TemplateVersion, s.Image,

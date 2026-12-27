@@ -7778,7 +7778,7 @@
         "tags": [
           "Imports"
         ],
-        "summary": "Where the visitors of an imported application go, and what is in the way of moving them",
+        "summary": "Which copy is in use, the one in Coolify or the one here, and what is in the way of moving it",
         "operationId": "getApplicationHandover",
         "parameters": [
           {
@@ -7869,8 +7869,8 @@
         "tags": [
           "Imports"
         ],
-        "summary": "Send the visitors to Aethera",
-        "description": "A job. Coolify's proxy first gets one more copy of the site that forwards here, then its own copy leaves the rotation, and only when the site answers from here is that copy stopped (and kept). The site is not interrupted. If the site does not work from here, everything goes back by itself.",
+        "summary": "Take over from Coolify's copy",
+        "description": "A job. Coolify's proxy first gets one more copy of the site that forwards here, then its own copy leaves the rotation, and only when the site answers from here is that copy stopped (and kept). The site is not interrupted. When the copy keeps data in volumes, the switch is a deployment: visitors wait while the copy is stopped and its volumes are archived and unpacked here. If it does not work from here, everything goes back by itself.",
         "operationId": "switchApplicationHandover",
         "parameters": [
           {
@@ -7977,9 +7977,290 @@
         "tags": [
           "Imports"
         ],
-        "summary": "Send the visitors back to Coolify's copy",
-        "description": "A job: starts Coolify's containers again, waits until they are healthy and takes the bridge away. The application in Aethera keeps running. Data written here meanwhile stays here.",
+        "summary": "Go back to Coolify's copy",
+        "description": "A job. Starts Coolify's containers again, waits until they are healthy and takes the bridge away. The application in Aethera keeps running, unless its data was moved: then it is stopped. Data written here meanwhile stays here.",
         "operationId": "revertApplicationHandover",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated (auth.unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role or token scope insufficient (auth.forbidden, auth.insufficient_scope).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (internal.error).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": [ ]
+          },
+          {
+            "bearerAuth": [ ]
+          }
+        ],
+        "x-required-scope": "admin"
+      }
+    },
+    "/api/v1/services/{id}/handover": {
+      "get": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Which copy is in use, the one in Coolify or the one here, and what is in the way of moving it",
+        "operationId": "getServiceHandover",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HandoverDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated (auth.unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role or token scope insufficient (auth.forbidden, auth.insufficient_scope).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (internal.error).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": [ ]
+          },
+          {
+            "bearerAuth": [ ]
+          }
+        ],
+        "x-required-scope": "read"
+      }
+    },
+    "/api/v1/services/{id}/handover/switch": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Take over from Coolify's copy",
+        "description": "A job. A deployment: when the image is ready, Coolify's container is stopped (and kept), its volumes are archived and unpacked here, and the service starts on them under the host name and the port it had. Coolify's volumes are never written. When it does not come up here, Coolify's container is started again. If it does not work from here, everything goes back by itself.",
+        "operationId": "switchServiceHandover",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SwitchHandoverRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated (auth.unauthenticated).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role or token scope insufficient (auth.forbidden, auth.insufficient_scope).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (internal.error).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": [ ]
+          },
+          {
+            "bearerAuth": [ ]
+          }
+        ],
+        "x-required-scope": "admin"
+      }
+    },
+    "/api/v1/services/{id}/handover/revert": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Go back to Coolify's copy",
+        "description": "A job. Stops the service here and starts Coolify's container on its own data. Data written here meanwhile stays here.",
+        "operationId": "revertServiceHandover",
         "parameters": [
           {
             "name": "id",
@@ -28048,7 +28329,9 @@
           "data",
           "warnings",
           "sites",
-          "former"
+          "former",
+          "volumes",
+          "ports"
         ],
         "type": "object",
         "properties": {
@@ -28087,6 +28370,23 @@
             "items": {
               "$ref": "#/components/schemas/FormerContainerDto"
             }
+          },
+          "volumes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HandoverVolumeDto"
+            }
+          },
+          "ports": {
+            "type": "array",
+            "items": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
           }
         }
       },
@@ -28096,6 +28396,38 @@
           "aethera",
           "unfinished"
         ]
+      },
+      "HandoverVolumeDto": {
+        "required": [
+          "service",
+          "path",
+          "source",
+          "sizeBytes"
+        ],
+        "type": "object",
+        "properties": {
+          "service": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        }
       },
       "HealthCheckRequest": {
         "type": "object",
@@ -33383,6 +33715,12 @@
             "items": {
               "type": "string"
             }
+          },
+          "importedFrom": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -34085,6 +34423,18 @@
         "type": "object",
         "properties": {
           "leaveData": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "copyData": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "publishPorts": {
             "type": [
               "null",
               "boolean"

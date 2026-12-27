@@ -98,7 +98,7 @@ internal static partial class CoolifyResourceMapper
         if (engine.TemplateKey == "redis" && values.TryGetValue("REDIS_USERNAME", out var user) && user.Value != "default")
             warnings.Add($"The Redis user '{user.Value}' is not created: connect as the default user, or add it.");
         if (publicPort is { } open)
-            warnings.Add($"Coolify opens it to the internet on port {open}. It is imported closed: whatever connects through {open} needs its internal name, or publish the port after the move.");
+            warnings.Add($"Coolify opens it to the internet on port {open}. It is imported closed. Moving it here with its data opens the same port, unless you choose otherwise.");
         if (CoolifyMapper.Text(database, "ports_mappings") is { } mapped) warnings.Add($"Its published ports ({mapped}) are not imported.");
         if (database["backup_configs"] is JsonArray backups && backups.OfType<JsonObject>().Any(b => CoolifyMapper.Flag(b, "enabled") == true))
             warnings.Add("Coolify backs it up on a schedule: set up a backup policy here too.");
@@ -178,7 +178,7 @@ internal static partial class CoolifyResourceMapper
     }
 
     public static string PortsLeftOut(IReadOnlyList<string> ports) =>
-        $"Published ports left out ({string.Join(", ", ports)}): Coolify holds them on the same server. Publish them again in the settings once it has moved, if something outside connects to them.";
+        $"Published ports left out ({string.Join(", ", ports)}): Coolify holds them on the same server. Publish them again in the settings once it has moved, if something outside connects to them; a move with its data does that by itself.";
 
     /// <summary>The names in <c>environment:</c> lists that carry no value (<c>- SERVICE_URL_GRAFANA_3000</c>) are not among Coolify's variables.</summary>
     private static IEnumerable<string> VariableNames(string compose) => BareName().Matches(compose).Select(m => m.Value);
