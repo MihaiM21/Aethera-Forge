@@ -40,7 +40,13 @@ curl -fsSL https://github.com/MihaiM21/aethera-forge/releases/latest/download/in
 
 Back up `/opt/aethera/.env`. See [install.md](install.md) for the details and for adding more servers (for example a separate build or database server, which is a good idea for production).
 
-**One server.** If Aethera must run on the machine Coolify is on today, both want ports 80 and 443 (Coolify's proxy and Aethera's Traefik). Stop Coolify's proxy first (`docker stop coolify-proxy`), which takes Coolify's applications offline: only do this for a short, planned cut-over, never for a rehearsal. Prefer a second server.
+**One server.** Aethera can be installed on the machine Coolify is on today, with Coolify running. The installer sees that ports 80, 443 and 8080 are taken and chooses others: the UI usually comes up on 8090 and Aethera's proxy on 18080 (HTTP) and 18443 (HTTPS); it prints them at the end. Coolify's sites are not touched ([ADR 0017](architecture/0017-side-by-side-with-another-proxy.md)).
+
+- Test an application on Aethera's proxy with the port in the address, for example `http://app.203.0.113.5.sslip.io:18080`. An HTTPS domain answers on `:18443`, with a certificate browsers warn about unless the domain uses a DNS provider.
+- Open the new ports in the firewall, or reach them through an SSH tunnel.
+- Both platforms share the machine's memory. Move one application at a time and stop its Coolify copy once the new one serves.
+- At the end, stop Coolify's proxy (`docker stop coolify-proxy`) and set **Servers > local > Settings > Proxy ports** to 80 and 443. Sites are unreachable between these two steps. Aethera refuses the ports while Coolify's proxy still holds them, so the order cannot go wrong. Let's Encrypt certificates are requested after that.
+- Do not delete a resource in Coolify whose data you still need: Coolify can delete its volumes with it.
 
 ## Import the applications
 

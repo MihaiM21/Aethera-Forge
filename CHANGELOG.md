@@ -4,6 +4,18 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+Database migration `AddServerProxyPorts`. Update the control plane and the agents together: an older agent keeps its proxy on 80 and 443.
+
+### Added
+- **Install next to Coolify (or any other proxy) on the same server.** The installer finds taken ports and chooses free ones for the UI and for Aethera's proxy. When the other platform is gone, *Servers > Settings > Proxy ports* takes 80 and 443 over; a port that is still held is refused, with the name of the container, and nothing changes (`PUT /api/v1/servers/{id}/proxy/ports`, ADR 0017).
+- **Change the port of the UI** in Settings > System, or with `aethera port <n>` on the host. The port is checked first, and the old one comes back when the control plane does not start on the new one.
+
+### Changed
+- The proxy's image is pulled before the running proxy is replaced, so a registry that is down no longer takes the sites offline.
+
+### Fixed
+- Running the installer again without `--http-port` or `--grpc-port` put those ports back to 8080 and 9443.
+
 ## [0.4.0] - 2026-12-26
 
 Update with *Update to 0.4.0* in Settings or `aethera update`. Database migrations `AddGitCredentialHost`, `AddPreviewIsolationAndWebhookReplay`, `AddDeployHooksAndWatchPaths`, `AddSharedVariables`, `AddChatNotificationChannels` and `AddGitHubApps`. Update the control plane and the agents together.
