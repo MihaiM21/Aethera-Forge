@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# End to end check of ADR 0019, 0020 and 0021 on a throw-away "host" (Docker-in-Docker): two applications move from Coolify to Aethera on the same server,
+# End to end check of ADR 0019 to 0022 on a throw-away "host" (Docker-in-Docker): two applications move from Coolify to Aethera on the same server,
 # one at a time, while visitors keep using them; then a database and an application with a volume move with their data;
-# at last Aethera takes ports 80 and 443 over, and gives them back.
+# Aethera takes ports 80 and 443 over, and gives them back; at last everything has moved and Coolify is removed.
 #
 #   bash deploy/handover-e2e.sh
 #
@@ -23,7 +23,10 @@
 #   8. Aethera's proxy takes ports 80 and 443 over with Coolify's certificates, and gives them back, while visitors from outside and from the
 #      server itself keep coming: none is refused, and none sees another certificate
 #
-# E2E_PARTS="visitors data ports" (the default) runs parts 2 to 5, parts 6 and 7, and part 8; name one to run only that.
+#   9. Coolify is removed while everything it had runs in Aethera: visitors and database clients notice nothing, also after a restart and new
+#      deployments; nothing is deleted that was not asked for, and the last copy of a volume is archived before it goes
+#
+# E2E_PARTS="visitors data ports removal" (the default) runs parts 2 to 5, parts 6 and 7, part 8, and part 9; name one to run only that.
 # E2E_ROUNDS=5 repeats part 8, to see rare losses.
 #
 # Needs Docker. Builds the images from this checkout unless E2E_SKIP_BUILD=1. E2E_KEEP=1 leaves the host container running.
@@ -40,7 +43,7 @@ APP=q0a1examplesingle0000001        # identifiers as Coolify makes them
 STACK=aka1examplestack00000001
 DB=nca1exampledatabase00001
 NOTES=kya1exampleinflux0000001
-PARTS="${E2E_PARTS:-visitors data ports}"
+PARTS="${E2E_PARTS:-visitors data ports removal}"
 VISITORS="$DIND-visitors"
 
 ok() { printf '[ ok ] %s\n' "$*"; }
@@ -297,19 +300,21 @@ wait_for "one.test after the failed switch" 10 "curl -fsSk -m 2 --resolve one.te
 ok "an application that hangs never gets a visitor ($r)"
 fi
 
-if [[ " $PARTS " == *" data "* ]]; then
-# ---------------------------------------------------------------------------------------------------------------- 6. a database with its data
 sql() { D docker exec "$1" psql -U t1 -d app -tAc "$2"; }
-sql "$DB" "create table old as select g id, md5(g::text) v from generate_series(1, 200000) g; create table live(who text, n int, primary key (who, n))" >/dev/null
 # Two clients that write all the time and note what was acknowledged: one is an application in Coolify, one connects from outside.
 writer() { # writer <who> <docker network args> <host> <port>
   dsh "rm -f /tmp/acked.$1; touch /tmp/acked.$1; chmod 666 /tmp/acked.$1; docker rm -f writer-$1 >/dev/null 2>&1
   docker run -d --name writer-$1 --init $2 -e PGPASSWORD=secret -e PGCONNECT_TIMEOUT=2 -v /tmp/acked.$1:/acked postgres:17 bash -c \
     'n=0; while :; do n=\$((n+1)); psql -h $3 -p $4 -U t1 -d app -qc \"insert into live values (\\\$\\\$$1\\\$\\\$, \$n)\" 2>/dev/null && echo \$n >> /acked; sleep 0.05; done' >/dev/null"
 }
+acked() { dsh "wc -l < /tmp/acked.$1"; }
+here() { dsh "docker ps -q --filter label=aethera.workload=$db"; }
+
+if [[ " $PARTS " == *" data "* ]]; then
+# ---------------------------------------------------------------------------------------------------------------- 6. a database with its data
+sql "$DB" "create table old as select g id, md5(g::text) v from generate_series(1, 200000) g; create table live(who text, n int, primary key (who, n))" >/dev/null
 writer coolify "--network coolify" "$DB" 5432
 writer laptop "--network host" 127.0.0.1 5433
-acked() { dsh "wc -l < /tmp/acked.$1"; }
 writes_on() { # both writers get through now
   local a b; a="$(acked coolify)"; b="$(acked laptop)"
   wait_for "$1: the application in Coolify to write again" 30 "[ \$(wc -l < /tmp/acked.coolify) -gt $((a + 5)) ]"
@@ -338,7 +343,6 @@ all_rows "$DB" "after the move that failed"
 api PATCH "/services/$db" '{"image":"postgres:17"}' >/dev/null
 ok "a move that fails gives the database back to Coolify"
 
-here() { dsh "docker ps -q --filter label=aethera.workload=$db"; }
 t0="$(acked coolify)"
 follow "/jobs/$(api POST "/services/$db/handover/switch" '{}' | body | jq -r .id)" "the move of the database" succeeded
 writes_on "after the move"
@@ -447,6 +451,72 @@ for s in one two api; do r="$(from_outside stop $s)"; no_loss "$r" aethera; info
 wait_for "the site that never moved" 20 "curl -fsSk -m 2 --resolve notes.test:443:127.0.0.1 https://notes.test/ | grep -q notes-of-coolify"
 ok "Coolify's proxy has the ports again, and no visitor was refused"
 done
+fi
+
+if [[ " $PARTS " == *" removal "* ]]; then
+# ---------------------------------------------------------------------------------------------------------------- 9. without Coolify
+# What an installation of Coolify has besides: itself with its database, an application nobody imported, and things of the owner next to it.
+dsh "docker run -d --name coolify --network coolify traefik/whoami:v1.11 >/dev/null
+docker run -d --name coolify-db --network coolify -v coolify-db:/var/lib/postgresql/data -e POSTGRES_PASSWORD=x postgres:17 >/dev/null
+docker run -d --name shop1exampleapplication1-1 --network coolify -l coolify.managed=true -l coolify.resourceName=shop -v shop-data:/data busybox:1.37 sh -c 'echo order > /data/orders; sleep 9999' >/dev/null
+docker run -d --name mine -v precious:/data busybox:1.37 sh -c 'echo mine > /data/file; sleep 9999' >/dev/null"
+coolify() { api GET "/servers/$server/coolify" | body | jq -r "$1"; }
+confirm="?confirm=local"
+
+r="$(api POST "/servers/$server/coolify/remove$confirm" '{}')"; [ "$(status <<<"$r")" = 409 ] || fail "Coolify could be removed while its proxy serves: $r"
+for app in "$one" "$two" "$notes"; do
+  [ "$(handover "$app" .state)" = aethera ] || follow "/jobs/$(api POST "/applications/$app/handover/switch" '{}' | body | jq -r .id)" "a switch before the removal" succeeded
+done
+[ "$(sql "$DB" "select to_regclass('live') is null")" = f ] || sql "$DB" "create table live(who text, n int, primary key (who, n))" >/dev/null
+sql "$DB" "truncate live" >/dev/null
+follow "/jobs/$(api POST "/services/$db/handover/switch" '{}' | body | jq -r .id)" "the move of the database before the removal" succeeded
+for d in $(api GET "/domains?workloadId=$one" | body | jq -r '.items[] | select(.hostname | endswith("sslip.io")) | .id'); do api DELETE "/domains/$d" >/dev/null; done
+for d in $(api POST "/servers/$server/proxy/takeover/prepare" '{}' | body | jq -r '.deployments[].deploymentId'); do follow "/deployments/$d" "a deployment with the address" running; done
+follow "/jobs/$(api POST "/servers/$server/proxy/takeover" '{}' | body | jq -r .id)" "the takeover before the removal" succeeded
+
+[ "$(coolify '[.resources[] | .name + "=" + .state] | sort | join(" ")')" = "db=moved notes=moved one=moved shop=active two=moved" ] || fail "what Coolify has: $(api GET "/servers/$server/coolify")"
+r="$(api POST "/servers/$server/coolify/remove$confirm" '{}')"; [ "$(status <<<"$r")" = 409 ] && grep -q shop <<<"$r" || fail "an application that is only in Coolify was not mentioned: $r"
+[ "$(status <<<"$(api POST "/servers/$server/coolify/remove" '{"discard":["shop1exampleapplication1"]}')")" = 428 ] || fail "no confirmation was needed"
+ok "what would be lost with Coolify is named, and nothing goes without it"
+
+volumes="$(D docker volume ls -q | sort)"
+writer laptop "--network host" 127.0.0.1 5433
+for s in one two api notes; do visitors start $s $s.test; done
+sleep 2
+follow "/jobs/$(api POST "/servers/$server/coolify/remove$confirm" '{"discard":["shop1exampleapplication1"]}' | body | jq -r .id)" "removing Coolify" succeeded
+sleep 2
+for s in one two api; do r="$(visitors stop $s)"; no_loss "$r" aethera; grep -q " resets 0 " <<<"$r" || fail "connections were cut: $r"; done
+r="$(visitors stop notes)"; no_loss "$r" notes-of-coolify
+[ -z "$(D docker ps -a --format '{{.Names}}' | grep -E '^coolify|shop1example|^aethera-(bridge|guard)' || true)" ] && [ -z "$(dsh "docker ps -aq --filter label=coolify.managed")" ] || fail "containers of Coolify are left: $(D docker ps -a --format '{{.Names}}')"
+[ -z "$(D docker network ls -q --filter name=coolify)" ] || fail "the network of Coolify is left"
+gone="$(comm -23 <(echo "$volumes") <(D docker volume ls -q | sort))"; [ -z "$gone" ] || fail "volumes were deleted with the containers: $gone"
+[ "$(dsh "docker inspect -f '{{.State.Running}}' mine")" = true ] || fail "a container of the owner was touched"
+ok "Coolify is gone, no visitor noticed, and every volume is still there"
+
+# Everything has to stand on its own now: containers that start again, and new ones, must not need anything of Coolify.
+dsh "docker restart \$(docker ps -q --filter label=aethera.managed --filter label=aethera.workload) aethera-traefik >/dev/null"
+for s in one two api notes; do wait_for "$s.test after a restart" 60 "curl -fsSk -m 3 --resolve $s.test:443:127.0.0.1 https://$s.test/ | grep -Eq 'Name: (aethera|notes-of-coolify)'"; done
+follow "/deployments/$(api POST "/services/$db/deployments" '{}' | body | jq -r .id)" "a deployment of the database without Coolify" running
+follow "/deployments/$(api POST "/applications/$one/deployments" '{}' | body | jq -r .id)" "a deployment of an application without Coolify" running
+reaches_db || fail "the application does not reach the database by its former name any more"
+a="$(acked laptop)"; wait_for "the client outside to write again" 40 "[ \$(wc -l < /tmp/acked.laptop) -gt $((a + 5)) ]"
+D docker rm -f writer-laptop >/dev/null
+[ "$(sql "$(here)" "select count(*) from live where who = 'laptop'")" -ge "$(acked laptop)" ] || fail "rows that were acknowledged are missing"
+[ "$(status <<<"$(api POST "/applications/$one/handover/revert" '{}')")" = 409 ] || fail "an application could go back to a copy that is gone"
+ok "a restart and new deployments work without Coolify, and the database keeps its name and port"
+
+[ "$(coolify '.presence + " " + ([.volumes[] | .name + "=" + (.copied | tostring)] | sort | join(" "))')" = "leftovers coolify-db=false ${NOTES}_files=true postgres-data-$DB=true shop-data=false" ] || fail "what is left: $(api GET "/servers/$server/coolify")"
+r="$(api POST "/servers/$server/coolify/volumes/remove$confirm" '{"volumes":["precious"]}')"; [ "$(status <<<"$r")" = 422 ] || fail "a volume of the owner could be deleted: $r"
+[ "$(status <<<"$(api POST "/servers/$server/coolify/archives/remove$confirm" '{}')")" = 409 ] || fail "the archives could go before the volumes"
+follow "/jobs/$(api POST "/servers/$server/coolify/volumes/remove$confirm" "{\"volumes\":[\"coolify-db\",\"shop-data\",\"${NOTES}_files\",\"postgres-data-$DB\"]}" | body | jq -r .id)" "deleting the volumes" succeeded
+[ -z "$(D docker volume ls -q | grep -E "^coolify-db$|^shop-data$|^${NOTES}_files$|^postgres-data-" || true)" ] && dsh "docker volume inspect precious >/dev/null" || fail "the volumes after deleting: $(D docker volume ls -q)"
+dsh "f=\$(ls /var/lib/aethera/backups/coolify/removed/*-shop-data.tar.gz.aeb); aethera backup-decrypt \$f /tmp/shop.tar.gz >/dev/null && tar xzOf /tmp/shop.tar.gz ./orders | grep -qx order" || fail "the last copy of a volume was not archived before it went"
+ok "the volumes are deleted, and the last copy of what was only in Coolify is in an archive"
+
+follow "/jobs/$(api POST "/servers/$server/coolify/archives/remove$confirm" '{}' | body | jq -r .id)" "deleting the archives" succeeded
+[ -z "$(dsh "find /var/lib/aethera/backups/coolify -type f")" ] && [ "$(coolify .presence)" = none ] || fail "archives are left: $(dsh "find /var/lib/aethera/backups/coolify -type f")"
+for s in one two api notes; do dsh "curl -fsSk -m 3 --resolve $s.test:443:127.0.0.1 https://$s.test/ >/dev/null" || fail "$s.test does not work at the end"; done
+ok "nothing of Coolify is left, and every site works"
 fi
 
 echo "handover e2e: all checks passed"
