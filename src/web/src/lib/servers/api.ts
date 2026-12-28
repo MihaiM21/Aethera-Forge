@@ -20,6 +20,7 @@ import type {
   ServerCapacity,
   ServerHealth,
   ServerPage,
+  CoolifyRemoval,
   PortTakeover,
   PreparedTakeover,
   ProxyPorts,
@@ -96,6 +97,13 @@ export function createServersApi(client: ApiClient) {
       prepare: (id: string) => client.post<PreparedTakeover>(`${base(id)}/proxy/takeover/prepare`, {}),
       start: (id: string, leaveSites = false) => client.post<Job>(`${base(id)}/proxy/takeover`, { leaveSites }),
       revert: (id: string) => client.post<Job>(`${base(id)}/proxy/takeover/revert`, {}),
+    },
+    /** Taking Coolify off the server, in three steps (ADR 0022). Each needs the server's name as confirmation. */
+    coolify: {
+      get: (id: string, o: Signal = {}) => client.get<CoolifyRemoval>(`${base(id)}/coolify`, o),
+      remove: (id: string, confirm: string, discard: string[]) => client.post<Job>(`${base(id)}/coolify/remove`, { discard }, { query: { confirm } }),
+      removeVolumes: (id: string, confirm: string, volumes: string[]) => client.post<Job>(`${base(id)}/coolify/volumes/remove`, { volumes }, { query: { confirm } }),
+      removeArchives: (id: string, confirm: string) => client.post<Job>(`${base(id)}/coolify/archives/remove`, {}, { query: { confirm } }),
     },
     setProxyPorts: (id: string, body: SetProxyPortsRequest) => client.put<ProxyPorts>(`${base(id)}/proxy/ports`, body),
 

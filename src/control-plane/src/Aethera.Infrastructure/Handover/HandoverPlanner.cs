@@ -123,6 +123,8 @@ public static partial class HandoverPlanner
         var guards = mine.Count(c => c.Labels.GetValueOrDefault("aethera.role") == GuardRole && c.State == ContainerRunState.Running);
         var copying = workload is { FormerContainers.Count: > 0, DataMovedAt: null };
         var state = copying ? HandoverState.Unfinished
+            // Nothing left of it in Coolify on this server (ADR 0022): what runs here is all there is.
+            : mine.Count == 0 && former.Count == 0 && deployed ? HandoverState.Aethera
             : mine.Count == 0 ? workload.DataMovedAt is null ? HandoverState.Coolify : HandoverState.Aethera
             : bridges > 0 && bridges == guards && mine.Count == bridges + guards ? HandoverState.Aethera : HandoverState.Unfinished;
 
@@ -207,7 +209,7 @@ public static partial class HandoverPlanner
         var portProxy = containers.FirstOrDefault(c => IsPortProxy(c, id) && c.State == ContainerRunState.Running);
         return new(state, described, pairs, blockers, dataBlocker, warnings, (Published(proxy, 80), Published(proxy, 443)))
         {
-            RevertBlocker = routed && taken
+            RevertBlocker = described.Count == 0 ? "Coolify's copy no longer exists." : routed && taken
                 ? "Aethera has ports 80 and 443 now, so Coolify's copy would get no visitors. Give the ports back to Coolify's proxy first (Servers > Settings)." : null,
             Volumes = [.. volumes.DistinctBy(v => (v.Source, v.Target))], PortProxy = portProxy is null ? null : Name(portProxy),
             Ports =
@@ -224,7 +226,8 @@ public static partial class HandoverPlanner
     /// <summary>The nginx with which Coolify opens a database to the outside.</summary>
     private static bool IsPortProxy(DockerContainer c, string id) => id.Length > 0 && Name(c) == id + "-proxy" && !c.Labels.ContainsKey("aethera.managed");
 
-    private static bool IsData(VolumeMountSpec m) =>
+    /// <summary>A place where a container keeps something: a writable volume or folder.</summary>
+    internal static bool IsData(VolumeMountSpec m) =>
         m.Type is MountKind.Volume or MountKind.Bind && !m.ReadOnly && !m.Source.EndsWith("docker.sock", StringComparison.Ordinal);
 
     /// <summary>The Docker volume this workload mounts at <paramref name="path"/>. Compose names its volumes itself, so its containers are asked.</summary>

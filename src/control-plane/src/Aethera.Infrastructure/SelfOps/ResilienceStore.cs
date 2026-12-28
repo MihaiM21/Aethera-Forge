@@ -172,20 +172,7 @@ public static class ResilienceStore
         }
     }
 
-    private static async Task SaveAsync<T>(
-        AetheraDbContext db, string key, T value, Guid? updatedByUserId, DateTimeOffset now, CancellationToken cancellationToken)
-    {
-        var json = JsonSerializer.Serialize(value, Json);
-        var row = await db.Settings.FirstOrDefaultAsync(s => s.Key == key, cancellationToken);
-        if (row is null)
-            db.Settings.Add(new InstanceSetting { Key = key, ValueJson = json, UpdatedAt = now, UpdatedByUserId = updatedByUserId });
-        else
-        {
-            row.ValueJson = json;
-            row.UpdatedAt = now;
-            row.UpdatedByUserId = updatedByUserId;
-        }
-
-        await db.SaveChangesAsync(cancellationToken);
-    }
+    private static Task SaveAsync<T>(
+        AetheraDbContext db, string key, T value, Guid? updatedByUserId, DateTimeOffset now, CancellationToken cancellationToken) =>
+        InstanceSettings.SaveAsync(db, key, JsonSerializer.Serialize(value, Json), updatedByUserId, now, cancellationToken);
 }

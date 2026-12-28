@@ -114,7 +114,7 @@ public sealed class HandoverPlannerTests
             CoolifyServer.Container("other", CoolifyServer.Site("https://other.example.com", id: "zga1exampleother00000001")),
             CoolifyServer.Container($"{CoolifyServer.Id}-pr-7", CoolifyServer.Site("https://pr.example.com", pullRequest: "7")),
             CoolifyServer.Container($"hub-{CoolifyServer.Id}", new() { ["aethera.managed"] = "true" }),
-        ], true);
+        ], false);
         Assert.Empty(plan.Former);
         Assert.Contains(plan.Blockers, b => b.Contains("no container", StringComparison.Ordinal));
     }

@@ -34,11 +34,7 @@ public sealed class AgentDiscoveryStore(IServiceScopeFactory scopes, IClock cloc
         await using (var scope = scopes.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AetheraDbContext>();
-            var key = Key(serverId);
-            var setting = await db.Settings.FirstOrDefaultAsync(s => s.Key == key, cancellationToken);
-            if (setting is null) db.Settings.Add(new InstanceSetting { Key = key, ValueJson = json, UpdatedAt = now });
-            else { setting.ValueJson = json; setting.UpdatedAt = now; }
-            await db.SaveChangesAsync(cancellationToken);
+            await InstanceSettings.SaveAsync(db, Key(serverId), json, null, now, cancellationToken);
         }
 
         await status.ApplyAsync(serverId, (server, at) =>

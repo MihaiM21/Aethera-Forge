@@ -79,6 +79,7 @@ Dependency direction in the control plane: `Api -> Infrastructure, Engine -> Dom
 | [0019](0019-moving-applications-one-by-one.md) | Moving the visitors of one application from Coolify to Aethera and back without an interruption, while Coolify's proxy keeps ports 80 and 443 |
 | [0020](0020-moving-data-from-coolify.md) | Moving databases and volumes from Coolify with their data, name and port: the stop, the archive, the way back |
 | [0021](0021-taking-over-ports-80-and-443.md) | Taking ports 80 and 443 over from Coolify's proxy with its certificates, and giving them back, without refusing a visitor |
+| [0022](0022-removing-coolify.md) | Taking Coolify off a server in three confirmed steps: containers, volumes, archives |
 
 ## Guides
 

@@ -118,6 +118,21 @@ When everything you want to keep has moved, Aethera's proxy takes Coolify's plac
 
 Behind Cloudflare nothing changes: it finds the same certificate on the same address. If you run a Cloudflare tunnel, point it at `http://localhost:80` before, not at the container `coolify-proxy`.
 
+## Remove Coolify (same server)
+
+Wait until everything has worked in Aethera for a few days: until then Coolify's stopped copies are the way back. Then open **Servers > local > Settings > Remove Coolify** ([ADR 0022](architecture/0022-removing-coolify.md)). Each step asks for the server's name.
+
+1. ***Remove Coolify*** removes its containers, its networks and Aethera's bridges. The list shows what is *in Aethera* and what is not. Anything that would be lost has its own tick: look at it before you set it. Sites and databases go on running. **After this nothing can go back to Coolify.**
+2. ***Delete volumes*** frees the disk. A volume that was never copied, such as Coolify's own database, is archived first, and is only deleted when you tick it.
+3. ***Delete the archives*** removes the last copy of what was in Coolify. There is no hurry with it.
+
+Two things are left that only you can do, on the server:
+
+- **Coolify's SSH key.** Coolify put a key into `/root/.ssh/authorized_keys`. Open the file and delete its line (the comment at the end says `coolify`). Leave your own keys.
+- **Coolify's folder** `/data/coolify`: configuration, its certificates, and files it mounted into applications. Look through it first, then remove it with `sudo rm -r /data/coolify`.
+
+Old images go with *Unused images* in Servers > Settings > Maintenance.
+
 Not imported, so set them up by hand (the steps below): host folders and files mounted from Coolify, custom database configuration files, TLS of databases, backup schedules, deploy keys and private repository access (add a Git credential or connect a GitHub App before the import and pick it there), basic auth, custom labels and docker options, command health checks, and variables Coolify only showed once. Coolify's preview variables are skipped.
 
 Variables whose names look like passwords, tokens or keys become secrets. Check them. Replace a database host name only when that database was not imported. Domains are left out unless you tick *Add the domains too*: do that only once DNS points at Aethera or a DNS provider is set up (see Cloudflare below).
@@ -219,7 +234,7 @@ If the domains are on Cloudflare (as Turn One's are):
 
 ## 5. After the cut-over
 
-- Stop and remove Coolify applications one by one, then Coolify itself, once you are sure.
+- Remove Coolify once you are sure: on the same server with *Remove Coolify* (above), on another one by deleting that server.
 - Turn on what Aethera does for you: automatic deploys from the repositories, the weekly prune, daily backups of Aethera's own database (copy `/data/backups` off the machine), and release notifications (Settings > System).
 - Check that the scheduled backups of every service ran and, once, **restore one into a new service** to prove the chain works ([backups.md](backups.md)). Keep the master key (`/opt/aethera/.env`) with them: backups are encrypted with a key derived from it.
 - Add an API token with the scopes your CI needs (Settings > API tokens), instead of sharing a login.
