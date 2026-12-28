@@ -29,6 +29,7 @@ public sealed class AetheraDbContext(DbContextOptions<AetheraDbContext> options,
 
     // Servers
     public DbSet<Server> Servers => Set<Server>();
+    public DbSet<CoolifyLeftover> CoolifyLeftovers => Set<CoolifyLeftover>();
     public DbSet<JoinToken> JoinTokens => Set<JoinToken>();
     public DbSet<CertificateAuthority> CertificateAuthorities => Set<CertificateAuthority>();
     public DbSet<AgentCertificate> AgentCertificates => Set<AgentCertificate>();

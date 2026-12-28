@@ -1022,6 +1022,69 @@ namespace Aethera.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Aethera.Domain.CoolifyLeftover", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("Copied")
+                        .HasColumnType("boolean")
+                        .HasColumnName("copied");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(600)
+                        .HasColumnType("character varying(600)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Owner")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("owner");
+
+                    b.Property<string>("Path")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("path");
+
+                    b.Property<DateTimeOffset?>("RemovedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("removed_at");
+
+                    b.Property<Guid>("ServerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("server_id");
+
+                    b.Property<long?>("SizeBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("size_bytes");
+
+                    b.Property<string>("Source")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("source");
+
+                    b.HasKey("Id")
+                        .HasName("pk_coolify_leftovers");
+
+                    b.HasIndex("ServerId", "Kind", "Name")
+                        .IsUnique()
+                        .HasDatabaseName("ix_coolify_leftovers_server_id_kind_name");
+
+                    b.ToTable("coolify_leftovers", (string)null);
+                });
+
             modelBuilder.Entity("Aethera.Domain.Deployment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -4893,6 +4956,18 @@ namespace Aethera.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_compose_sources_applications_application_id");
 
                     b.Navigation("Application");
+                });
+
+            modelBuilder.Entity("Aethera.Domain.CoolifyLeftover", b =>
+                {
+                    b.HasOne("Aethera.Domain.Server", "Server")
+                        .WithMany()
+                        .HasForeignKey("ServerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_coolify_leftovers_servers_server_id");
+
+                    b.Navigation("Server");
                 });
 
             modelBuilder.Entity("Aethera.Domain.Deployment", b =>

@@ -76,7 +76,7 @@ public sealed class PersistenceIntegrationTests(TestDatabaseFixture database) : 
         foreach (var expected in new[]
         {
             "organizations", "users", "organization_members", "teams", "team_members", "api_tokens", "user_sessions",
-            "projects", "environments", "servers", "join_tokens", "certificate_authorities", "agent_certificates",
+            "projects", "environments", "servers", "coolify_leftovers", "join_tokens", "certificate_authorities", "agent_certificates",
             "workloads", "git_sources", "build_configs", "image_sources", "compose_sources", "git_credentials",
             "webhook_endpoints", "webhook_deliveries", "workload_ports", "environment_variables", "secrets", "secret_versions",
             "volumes", "networks", "workload_networks", "domains", "registries", "deployments", "deployment_steps", "builds",

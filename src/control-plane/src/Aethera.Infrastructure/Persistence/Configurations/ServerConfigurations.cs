@@ -112,3 +112,16 @@ internal sealed class AgentCertificateConfiguration : IEntityTypeConfiguration<A
         b.HasIndex(x => x.NotAfter);
     }
 }
+
+internal sealed class CoolifyLeftoverConfiguration : IEntityTypeConfiguration<CoolifyLeftover>
+{
+    public void Configure(EntityTypeBuilder<CoolifyLeftover> b)
+    {
+        b.Property(x => x.Name).HasMaxLength(600);
+        b.Property(x => x.Source).HasMaxLength(255);
+        b.Property(x => x.Owner).HasMaxLength(200);
+        b.Property(x => x.Path).HasMaxLength(1000);
+        b.HasIndex(x => new { x.ServerId, x.Kind, x.Name }).IsUnique();
+        b.HasOne(x => x.Server).WithMany().HasForeignKey(x => x.ServerId).OnDelete(DeleteBehavior.Cascade);
+    }
+}

@@ -152,6 +152,7 @@ internal sealed class DataTakeover
             var archive = Archive(volume.Source);
             await _run.SayAsync($"Archiving {volume.Source} ({volume.Path}).", ct);
             var saved = await ArchiveAsync(volume.Source, archive, ct);
+            await RememberAsync(archive, volume.Source, saved, ct);
             await _run.SayAsync($"Unpacking it into {volume.Target}.", ct);
             var restored = await _run.RequireLongAsync<BackupRestoreCommand, BackupRestoreOutcome>(
                 new BackupRestoreCommand(saved.BackupId, new LocalBackupLocationSpec(archive), Key(), new VolumeRestoreSink(volume.Target, ClearFirst: true), saved.StoredSha256),
@@ -195,9 +196,15 @@ internal sealed class DataTakeover
                 await _run.RequireAsync<VolumeCreateCommand, DockerVolume>(
                     new VolumeCreateCommand(target, Labels: new Dictionary<string, string> { ["aethera.managed"] = "true", ["aethera.workload"] = App.Id.ToString() }),
                     $"volume.{target}", "handover.volume_failed", ct);
-            await ArchiveAsync(target, archive, ct);
-            if (isNew) await _run.TryAsync<BackupDeleteCommand, Unit>(new BackupDeleteCommand([new LocalBackupLocationSpec(archive)]), "archive.delete", ct);
-            else await _run.SayAsync($"What {target} held is archived as {archive}, before it is replaced.", ct);
+            var saved = await ArchiveAsync(target, archive, ct);
+            if (isNew)
+            {
+                await _run.TryAsync<BackupDeleteCommand, Unit>(new BackupDeleteCommand([new LocalBackupLocationSpec(archive)]), "archive.delete", ct);
+                continue;
+            }
+
+            await RememberAsync(archive, target, saved, ct);
+            await _run.SayAsync($"What {target} held is archived as {archive}, before it is replaced.", ct);
         }
     }
 
@@ -228,6 +235,10 @@ internal sealed class DataTakeover
     private Task<BackupRunOutcome> ArchiveAsync(string volume, string path, CancellationToken ct) =>
         _run.RequireLongAsync<BackupRunCommand, BackupRunOutcome>(
             new BackupRunCommand(_deployment.Id.ToString("D"), new VolumeArchiveSource(volume), new LocalBackupLocationSpec(path), Key()), $"archive.{path}", "handover.archive_failed", ct);
+
+    /// <summary>So that the archives can be listed and deleted when Coolify goes (ADR 0022).</summary>
+    private Task RememberAsync(string path, string volume, BackupRunOutcome saved, CancellationToken ct) =>
+        CoolifyLeftovers.AddArchiveAsync(_db, App.ServerId, path, volume, App.Name, saved.StoredSizeBytes, ct);
 
     private BackupEncryptionSpec Key() => BackupKeys.Current(_run.Context.Services.GetRequiredService<MasterKeyring>()).ToSpec();
 

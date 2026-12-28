@@ -60,6 +60,7 @@ public static class ResourcesModule
         Imports.CoolifyImportEndpoints.Map(api);
         Imports.HandoverEndpoints.Map(api);
         Imports.PortTakeoverEndpoints.Map(api);
+        Imports.CoolifyRemovalEndpoints.Map(api);
         SecretEndpoints.Map(api);
         RegistryEndpoints.Map(api);
         VolumeEndpoints.Map(api);
