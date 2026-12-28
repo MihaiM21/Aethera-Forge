@@ -4,28 +4,33 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
-Database migrations `AddServerProxyPorts`, `AddWorkloadImportSource`, `AddComposePublishPorts`, `AddWorkloadDataMove` and `AddCoolifyLeftovers`. Update the control plane and the agents together: an older agent keeps its proxy on 80 and 443.
+## [0.5.0] - 2026-12-28
+
+Move from Coolify to Aethera **on the same server**, one piece at a time, with a way back until Coolify is removed: install next to it, import, move applications and databases, take ports 80 and 443 over, remove Coolify. The [migration guide](https://github.com/MihaiM21/aethera-forge/blob/master/docs/migration-from-coolify.md) goes through it step by step.
+
+Update with *Update to 0.5.0* in Settings or `aethera update`. Database migrations `AddServerProxyPorts`, `AddWorkloadImportSource`, `AddComposePublishPorts`, `AddWorkloadDataMove` and `AddCoolifyLeftovers`. Update the control plane and the agents together: an older agent cannot use other proxy ports, move data or take ports over.
+
+Moving applications one by one and taking the ports over need Coolify with Caddy as its proxy. With Coolify's Traefik the applications move together at the end, with a short interruption.
 
 ### Added
-- **Install next to Coolify (or any other proxy) on the same server.** The installer finds taken ports and chooses free ones for the UI and for Aethera's proxy. When the other platform is gone, *Servers > Settings > Proxy ports* takes 80 and 443 over; a port that is still held is refused, with the name of the container, and nothing changes (`PUT /api/v1/servers/{id}/proxy/ports`, ADR 0017).
+- **Install next to Coolify, or any other proxy.** The installer finds taken ports and chooses free ones for the UI and for Aethera's proxy. The proxy's ports can be changed later (Servers > Settings, `PUT /api/v1/servers/{id}/proxy/ports`); a port that something else holds is refused, with the name of the container, and nothing changes (ADR 0017).
 - **Change the port of the UI** in Settings > System, or with `aethera port <n>` on the host. The port is checked first, and the old one comes back when the control plane does not start on the new one.
-
-- **The Coolify import covers databases, one-click services, volumes and scheduled tasks.** Databases keep their image, user and password; services become compose applications; everything still answers to the host name it had in Coolify, so connection strings stay as they are. Volumes come over empty and scheduled tasks switched off. What was imported before is marked and not imported twice (ADR 0018).
-
-- **Move applications from Coolify one at a time, without an interruption** (application > Overview > *Move from Coolify*, administrators; `/api/v1/applications/{id}/handover`). Coolify's proxy passes the visitors on, the old copy is stopped last and kept, and *Back to Coolify* undoes it. An application that does not work here is refused or goes back by itself. Needs Coolify with Caddy on the same server (ADR 0019).
-- **Move databases and volumes from Coolify with their data** (service or application > Overview > *Move from Coolify*). Coolify's copy is stopped, its volumes are archived and unpacked here, and the database starts under the same host name and on the same port. Visitors of an application with files wait meanwhile instead of getting an error. Coolify's volumes are only read; a move that does not work starts its copy again, and *Back to Coolify* does so later (`/api/v1/services/{id}/handover`, ADR 0020).
-- **Take ports 80 and 443 over from Coolify's proxy without refusing a visitor** (Servers > Settings). The panel lists every site Coolify's proxy serves and whether Aethera can serve it, *Prepare the sites* adds missing addresses, and Coolify's certificates are taken over, so nothing is requested anew and browsers see no change. A site that does not work through the new proxy stops the takeover before anybody is sent there. *Give the ports back to Coolify* undoes it (`/api/v1/servers/{id}/proxy/takeover`, ADR 0021). Needs an updated agent and Coolify with Caddy.
-- **Remove Coolify when everything has moved** (Servers > Settings, administrators), in three steps that are confirmed one by one: its containers, its volumes, the archives of them. What is still only in Coolify is named and has to be ticked by itself, a volume that was never copied is archived before it is deleted, and whatever is not Coolify's is left alone (`/api/v1/servers/{id}/coolify`, ADR 0022).
-- An imported application reaches the databases that still run in Coolify under the names in its variables.
+- **The Coolify import covers databases, one-click services, volumes and scheduled tasks.** Databases keep their image, user and password, services become compose applications, and everything answers to the host name it had in Coolify, so connection strings stay as they are. Nothing is deployed, volumes are empty until their data is moved, and scheduled tasks are switched off (ADR 0018).
+- **Move applications one by one, without an interruption** (application > Overview > *Move from Coolify*). Coolify's proxy passes the visitors on, the old copy is stopped last and kept, and *Back to Coolify* undoes it. An application that does not work here is refused or goes back by itself. It reaches the databases that are still in Coolify under the names in its variables (`/api/v1/applications/{id}/handover`, ADR 0019).
+- **Move databases and volumes with their data.** Coolify's copy is stopped, its volumes are archived and unpacked here, and the database starts under the same host name and on the same port. Applications that use it cannot reach it meanwhile; visitors of an application with files wait instead of getting an error. Coolify's volumes are only read, and a move that does not work starts its copy again (`/api/v1/services/{id}/handover`, ADR 0020).
+- **Take ports 80 and 443 over without refusing a visitor** (Servers > Settings), with Coolify's certificates, so browsers see no change. The panel lists every site Coolify's proxy serves and whether Aethera can serve it, and *Prepare the sites* adds missing addresses. A site that does not work through the new proxy stops the takeover before anybody is sent there. *Give the ports back to Coolify* undoes it (`/api/v1/servers/{id}/proxy/takeover`, ADR 0021).
+- **Remove Coolify when everything has moved** (Servers > Settings), in three steps that are confirmed one by one: its containers, its volumes, the archives of them. What is still only in Coolify has to be ticked by itself, a volume that was never copied is archived before it is deleted, and whatever is not Coolify's is left alone (`/api/v1/servers/{id}/coolify`, ADR 0022).
 - **Publish the host ports the file asks for** (compose applications > Build): off lets a compose file from a repository run while something else holds its ports. Off for applications imported from Coolify.
+
+Moving, taking over and removing need an administrator.
 
 ### Changed
 - The Coolify import no longer publishes the host ports of applications unless asked to (`includePublishedPorts`), and a port in a Coolify domain (`https://app.example.com:3000`) is used as the container port.
 - The proxy's image is pulled before the running proxy is replaced, so a registry that is down no longer takes the sites offline.
 
 ### Fixed
-- **Environments and workloads created within the same minute could share a network or a container name.** Names were made of the part of the id that is the time, so an import could connect production with development, or let one application replace another of the same name. New ones get random ids. Existing ones keep theirs: if two environments of an installation share a network (`docker network ls`), create one of them anew.
-- Two first saves of the same setting at once (two backup verifications, for example) failed with a database error instead of keeping the later one.
+- **Environments and workloads created within the same minute could share a network or a container name.** An import could connect production with development that way, or let one application replace another of the same name. New ones are safe. Existing ones keep their names: if two environments of an installation share a network (`docker network ls` shows fewer `aethera-env-` networks than there are environments in use), create one of them anew.
+- Two first saves of the same setting at once (two backup verifications, for example) failed with a database error.
 - Running the installer again without `--http-port` or `--grpc-port` put those ports back to 8080 and 9443.
 
 ## [0.4.0] - 2026-12-26
