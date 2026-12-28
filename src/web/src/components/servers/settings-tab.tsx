@@ -22,6 +22,7 @@ import { BuildSettingsForm, ROLE_HELP } from "./build-settings";
 import { ErrorPanel, NativeSelect, SectionTitle } from "./common";
 import { JobProgress } from "./job-progress";
 import { JoinTokenPanel } from "./join-token-panel";
+import { CoolifyRemovalPanel } from "./coolify-removal";
 import { PortTakeoverPanel } from "./port-takeover";
 import { ProxyPortsForm } from "./proxy-ports";
 import { PruneDialog } from "./prune-dialog";
@@ -455,6 +456,7 @@ export function SettingsTab({
       )}
       <JoinTokensSection server={server} api={api} />
       <MaintenanceSection server={server} api={api} />
+      <CoolifyRemovalPanel server={server} api={api} />
       <DangerZone server={server} api={api} onAgentReset={() => onServerChanged()} onDeleted={onDeleted} />
     </div>
   );

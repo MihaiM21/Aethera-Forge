@@ -61,6 +61,9 @@ export function HandoverPanel({
   const copies = kind === "services" || (!!data && data.volumes.length > 0 && copyData);
   const ready = !!data && data.state !== "aethera" && data.blockers.length === 0;
 
+  // Nothing of it is left in Coolify (ADR 0022): there is nowhere to go back to and nothing to say.
+  if (data && data.state === "aethera" && data.former.length === 0) return null;
+
   async function start(label: string, action: () => Promise<{ id: string }>) {
     setPending(true);
     setError(null);

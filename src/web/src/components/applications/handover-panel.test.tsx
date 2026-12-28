@@ -42,6 +42,13 @@ describe("HandoverPanel", () => {
     expect(revert).toHaveBeenCalledWith("applications", "app-1");
   });
 
+  it("disappears once nothing is left in Coolify", async () => {
+    const get = vi.fn().mockResolvedValue(dto({ state: "aethera", canSwitch: false, former: [], revertBlocker: "Coolify's copy no longer exists." }));
+    setup({ get });
+    await waitFor(() => expect(screen.queryByText("Move from Coolify")).not.toBeInTheDocument());
+    expect(get).toHaveBeenCalled();
+  });
+
   it("says what is in the way instead of offering the switch", async () => {
     setup({ get: vi.fn().mockResolvedValue(dto({ canSwitch: false, blockers: ["Deploy the application in Aethera first."] })) });
     expect(await screen.findByText("Deploy the application in Aethera first.")).toBeInTheDocument();
