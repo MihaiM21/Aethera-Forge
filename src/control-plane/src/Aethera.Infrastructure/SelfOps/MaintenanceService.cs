@@ -225,12 +225,6 @@ public class MaintenanceService(
         }
     }
 
-    private static async Task SaveStateAsync(AetheraDbContext db, MaintenanceState state, DateTimeOffset now, CancellationToken cancellationToken)
-    {
-        var json = JsonSerializer.Serialize(state, Json);
-        var row = await db.Settings.FirstOrDefaultAsync(s => s.Key == StateKey, cancellationToken);
-        if (row is null) db.Settings.Add(new InstanceSetting { Key = StateKey, ValueJson = json, UpdatedAt = now });
-        else { row.ValueJson = json; row.UpdatedAt = now; }
-        await db.SaveChangesAsync(cancellationToken);
-    }
+    private static Task SaveStateAsync(AetheraDbContext db, MaintenanceState state, DateTimeOffset now, CancellationToken cancellationToken) =>
+        InstanceSettings.SaveAsync(db, StateKey, JsonSerializer.Serialize(state, Json), null, now, cancellationToken);
 }

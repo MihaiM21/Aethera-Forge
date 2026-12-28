@@ -47,24 +47,9 @@ public sealed class SshSettingsStore(IServiceScopeFactory scopes, IClock clock)
 
     public async Task SetAsync<T>(string key, T value, CancellationToken cancellationToken) where T : class
     {
-        var json = JsonSerializer.Serialize(value, Json);
-        for (var attempt = 1; ; attempt++)
-        {
-            await using var scope = scopes.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AetheraDbContext>();
-            var setting = await db.Settings.FirstOrDefaultAsync(s => s.Key == key, cancellationToken);
-            if (setting is null) db.Settings.Add(new InstanceSetting { Key = key, ValueJson = json, UpdatedAt = clock.UtcNow });
-            else { setting.ValueJson = json; setting.UpdatedAt = clock.UtcNow; }
-            try
-            {
-                await db.SaveChangesAsync(cancellationToken);
-                return;
-            }
-            catch (DbUpdateException) when (attempt < 3)
-            {
-                // Two writers inserted the same key at once: the second round updates it.
-            }
-        }
+        await using var scope = scopes.CreateAsyncScope();
+        await InstanceSettings.SaveAsync(
+            scope.ServiceProvider.GetRequiredService<AetheraDbContext>(), key, JsonSerializer.Serialize(value, Json), null, clock.UtcNow, cancellationToken);
     }
 
     public async Task DeleteAsync(string key, CancellationToken cancellationToken)

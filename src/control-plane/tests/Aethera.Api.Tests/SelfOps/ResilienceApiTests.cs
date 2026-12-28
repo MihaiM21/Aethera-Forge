@@ -299,6 +299,32 @@ public sealed class ResilienceApiTests(ResilienceApiFixture fixture)
         }
     }
 
+    /// <summary>
+    /// Two verifications at once, the first ones ever: both find no row. The one that saves second waits for the first one's transaction and then
+    /// meets its row, which has to become an update instead of an error.
+    /// </summary>
+    [RequiresDatabaseFact]
+    public async Task Two_first_saves_of_one_setting_at_once_both_succeed()
+    {
+        static LastVerifySetting Result(string status) => new(DateTimeOffset.UtcNow, status, null, null, null, null, false, null);
+        await using var first = fixture.Factory.Services.CreateAsyncScope();
+        await using var second = fixture.Factory.Services.CreateAsyncScope();
+        var a = first.ServiceProvider.GetRequiredService<AetheraDbContext>();
+        var b = second.ServiceProvider.GetRequiredService<AetheraDbContext>();
+        await a.Settings.Where(x => x.Key == ResilienceStore.LastVerifyKey).ExecuteDeleteAsync();
+
+        await using var transaction = await a.Database.BeginTransactionAsync();
+        await ResilienceStore.SaveLastVerifyAsync(a, Result("first"), DateTimeOffset.UtcNow, default);
+        var waiting = ResilienceStore.SaveLastVerifyAsync(b, Result("second"), DateTimeOffset.UtcNow, default);
+        await Task.Delay(500);
+        Assert.False(waiting.IsCompleted); // it did not see the first one's row, and waits for it
+        await transaction.CommitAsync();
+        await waiting;
+
+        await using var third = fixture.Factory.Services.CreateAsyncScope();
+        Assert.Contains("second", Assert.Single(await third.ServiceProvider.GetRequiredService<AetheraDbContext>().Settings.AsNoTracking().Where(x => x.Key == ResilienceStore.LastVerifyKey).ToListAsync()).ValueJson);
+    }
+
     [RequiresDatabaseFact]
     public async Task AgentCertificateDetector_opens_warning_escalates_critical_and_resolves_on_renewal()
     {

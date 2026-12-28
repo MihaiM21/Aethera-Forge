@@ -24,6 +24,7 @@ Database migrations `AddServerProxyPorts`, `AddWorkloadImportSource`, `AddCompos
 
 ### Fixed
 - **Environments and workloads created within the same minute could share a network or a container name.** Names were made of the part of the id that is the time, so an import could connect production with development, or let one application replace another of the same name. New ones get random ids. Existing ones keep theirs: if two environments of an installation share a network (`docker network ls`), create one of them anew.
+- Two first saves of the same setting at once (two backup verifications, for example) failed with a database error instead of keeping the later one.
 - Running the installer again without `--http-port` or `--grpc-port` put those ports back to 8080 and 9443.
 
 ## [0.4.0] - 2026-12-26
