@@ -53,6 +53,11 @@ internal sealed class WorkloadConfiguration : IEntityTypeConfiguration<Workload>
 
         b.Property(x => x.CustomLabels).HasColumnType("jsonb").HasDefaultValueSql("'{}'::jsonb");
 
+        b.Property(x => x.ImportedFrom).HasMaxLength(32);
+        b.Property(x => x.ImportedId).HasMaxLength(64);
+        b.PrimitiveCollection(x => x.FormerContainers);
+        b.HasIndex(x => x.ImportedId).HasFilter("imported_id IS NOT NULL");
+
         b.HasIndex(x => new { x.EnvironmentId, x.Slug }).IsUnique().HasFilter("deleted_at IS NULL");
         b.HasIndex(x => x.ServerId);
         b.HasIndex(x => x.CurrentDeploymentId);

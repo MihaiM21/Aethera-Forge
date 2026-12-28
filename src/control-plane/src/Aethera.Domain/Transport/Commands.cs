@@ -127,8 +127,19 @@ public sealed record HealthProbeCommand(
 
 public sealed record ProxyEnsureCommand(
     string Provider, byte[] Config, string? Image = null, string? Version = null, IReadOnlyList<EnvVarSpec>? Env = null, string? Network = null,
-    bool RestartOnChange = true, byte[]? DynamicConfig = null)
-    : ServerCommand<ProxyEnsured>("proxy.ensure", TransportCapabilities.ContainerOps, TimeSpan.FromMinutes(5));
+    bool RestartOnChange = true, byte[]? DynamicConfig = null, int HttpPort = 80, int HttpsPort = 443)
+    : ServerCommand<ProxyEnsured>("proxy.ensure", TransportCapabilities.ContainerOps, TimeSpan.FromMinutes(5))
+{
+    /// <summary>Exchange ports 80 and 443 with another platform's proxy, without refusing a visitor (ADR 0021).</summary>
+    public ProxyTakeoverSpec? Takeover { get; init; }
+
+    /// <summary>Published on other host ports than 80 and 443 (ADR 0017): needs an agent that knows the port fields.</summary>
+    public bool OnOtherPorts => HttpPort != 80 || HttpsPort != 443;
+}
+
+/// <summary>The certificates another platform's proxy holds, without their keys (ADR 0021).</summary>
+public sealed record ProxyCertificatesCommand(string Platform = ProxyTakeoverSpec.Coolify)
+    : ServerCommand<IReadOnlyList<ProxyCertificateInfo>>("proxy.certificates", TransportCapabilities.ContainerOps, TimeSpan.FromSeconds(60), ReadOnly: true);
 
 public sealed record DiscoveryRefreshCommand()
     : ServerCommand<DiscoveryInfo>("discovery.refresh", TransportCapabilities.None, TimeSpan.FromSeconds(60), ReadOnly: true);

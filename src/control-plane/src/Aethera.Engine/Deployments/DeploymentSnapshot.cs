@@ -37,6 +37,9 @@ public sealed record DeploymentSnapshot
     public List<DomainEntry> Domains { get; init; } = [];
     public List<NetworkEntry> Networks { get; init; } = [];
 
+    /// <summary>The identifier of an imported workload where it came from: still a host name for others that came along. Null for everything else and for previews.</summary>
+    public string? FormerName { get; init; }
+
     /// <summary>Extra container labels of the workload (administrators only), merged over the generated ones. Null in snapshots from before ADR 0010.</summary>
     public Dictionary<string, string>? CustomLabels { get; init; }
 
@@ -87,7 +90,8 @@ public sealed record ImageSnapshot(string Image, string Tag, ImagePullPolicy Pul
 /// <see cref="FilePath"/> is its path inside the application's git source). <see cref="RoutedService"/> is the service of domains from before
 /// ADR 0010 that name none (<see cref="DomainEntry.ComposeService"/>).
 /// </summary>
-public sealed record ComposeSnapshot(string Content, string? RoutedService, string? FilePath = null);
+/// <param name="PublishPorts">False: the host ports in the file are not published. Snapshots from before ADR 0019 read as true.</param>
+public sealed record ComposeSnapshot(string Content, string? RoutedService, string? FilePath = null, bool PublishPorts = true);
 
 public sealed record RuntimeSnapshot
 {

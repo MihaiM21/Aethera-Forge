@@ -29,6 +29,9 @@ public sealed class PlanContext
     /// <summary>Rollback: run this image from the server's own store instead of building or pulling.</summary>
     public string? ExistingImage { get; init; }
 
+    /// <inheritdoc cref="DeploymentPlan.Takeover"/>
+    public DataTakeoverSteps? Takeover { get; init; }
+
     public required IProxyProvider Proxy { get; init; }
     public string ProxyNetwork { get; init; } = "aethera-proxy";
     public Action<LogEntry>? OnLog { get; init; }
@@ -130,6 +133,12 @@ public static class DeploymentPlanBuilder
     /// </summary>
     public static DeploymentPlan Build(DeploymentSnapshot s, PlanContext c) => Build(s, c, null);
 
+    /// <summary>Stands in the override for <c>!reset []</c>, which JSON cannot say.</summary>
+    private const string ResetMarker = "aethera-reset-0198a7";
+
+    /// <summary>The host name an imported workload had before. A preview never answers to it: it belongs to the application it previews.</summary>
+    private static string? FormerName(DeploymentSnapshot s) => s.Preview is null ? s.FormerName : null;
+
     /// <param name="facts">The image about to run; null = not known yet (domains without a port are then left for the rebuild).</param>
     public static DeploymentPlan Build(DeploymentSnapshot s, PlanContext c, ImageFacts? facts)
     {
@@ -164,7 +173,11 @@ public static class DeploymentPlanBuilder
         var env = s.Env.Where(e => e.Runtime).Select(e => ToSpec(e, c)).ToList();
         var networks = new List<NetworkAttachmentSpec>();
         if (routes.Count > 0) networks.Add(new NetworkAttachmentSpec(c.ProxyNetwork));
-        foreach (var n in s.Networks) networks.Add(new NetworkAttachmentSpec(n.DockerName, n.Aliases.Count > 0 ? n.Aliases : null));
+        foreach (var n in s.Networks)
+        {
+            var aliases = n.DockerName == EnvironmentNetwork(s.EnvironmentId) && FormerName(s) is { } former ? n.Aliases.Append(former).Distinct().ToList() : n.Aliases;
+            networks.Add(new NetworkAttachmentSpec(n.DockerName, aliases.Count > 0 ? aliases : null));
+        }
 
         var container = new ContainerSpec("", name)
         {
@@ -197,7 +210,7 @@ public static class DeploymentPlanBuilder
         var liveness = s.Runtime.HealthType == HealthCheckType.None && facts is not null;
         var common = new DeploymentPlan
         {
-            ServerId = c.ServerId, Container = container, PreviousContainer = c.PreviousContainer, Networks = allNetworks, Hooks = s.Hooks,
+            ServerId = c.ServerId, Container = container, PreviousContainer = c.PreviousContainer, Networks = allNetworks, Hooks = s.Hooks, Takeover = c.Takeover,
             InternalNetworks = s.Networks.Where(n => n.Internal).Select(n => n.DockerName).ToHashSet(),
             JobId = c.JobId, OrganizationId = c.OrganizationId, OnLog = c.OnLog,
             HealthFor = health,
@@ -242,7 +255,7 @@ public static class DeploymentPlanBuilder
             ServerId = p.ServerId, Container = p.Container, PreviousContainer = p.PreviousContainer, Networks = p.Networks, InternalNetworks = p.InternalNetworks, JobId = p.JobId,
             OrganizationId = p.OrganizationId, OnLog = p.OnLog, HealthFor = p.HealthFor, HealthTimeout = p.HealthTimeout, HealthInterval = p.HealthInterval,
             HealthRetries = p.HealthRetries, HealthStartPeriod = p.HealthStartPeriod, HealthSuccessThreshold = p.HealthSuccessThreshold, StopTimeout = p.StopTimeout,
-            DetectedPort = p.DetectedPort, WriteLog = p.WriteLog, Narrate = p.Narrate, WithImage = p.WithImage, Hooks = p.Hooks,
+            DetectedPort = p.DetectedPort, WriteLog = p.WriteLog, Narrate = p.Narrate, WithImage = p.WithImage, Hooks = p.Hooks, Takeover = p.Takeover,
             ImageReference = imageReference, LocalImage = local, PullAuth = pullAuth, Build = build, PullPolicy = pullPolicy,
         };
 
@@ -459,6 +472,7 @@ public static class DeploymentPlanBuilder
                         foreach (var (k, v) in c.Proxy.RouteLabels(route)) labels[k] = v;
                 if (service == primary) MergeCustomLabels(labels, s.CustomLabels);
                 block["labels"] = labels.ToDictionary(kv => kv.Key, kv => Escape(kv.Value));
+                if (!compose.PublishPorts) block["ports"] = ResetMarker;
 
                 if (runtimeEnv.Count > 0)
                     block["environment"] = runtimeEnv.OrderBy(e => e.Name, StringComparer.Ordinal)
@@ -488,6 +502,7 @@ public static class DeploymentPlanBuilder
                         // A preview answers to its own name only: the plain service name belongs to the application it previews.
                         if (s.Preview is null) aliases.Add(service);
                         aliases.Add($"{s.Slug}-{service}");
+                        if (FormerName(s) is { } former) aliases.Add($"{service}-{former}");
                     }
                     if (service == primary) aliases.AddRange(n.Aliases);
                     networks[n.DockerName] = aliases.Count > 0
@@ -502,7 +517,9 @@ public static class DeploymentPlanBuilder
             if (routed.Count > 0) topNetworks[c.ProxyNetwork] = new Dictionary<string, object> { ["external"] = true, ["name"] = c.ProxyNetwork };
             foreach (var n in s.Networks) topNetworks[n.DockerName] = new Dictionary<string, object> { ["external"] = true, ["name"] = n.DockerName };
             overrideFile = System.Text.Json.JsonSerializer.Serialize(
-                new Dictionary<string, object> { ["services"] = serviceBlocks, ["networks"] = topNetworks }, OverrideJson);
+                new Dictionary<string, object> { ["services"] = serviceBlocks, ["networks"] = topNetworks }, OverrideJson)
+                // JSON is YAML, except for the tag that takes a list of the file away instead of adding to it.
+                .Replace($"\"{ResetMarker}\"", "!reset []", StringComparison.Ordinal);
         }
 
         ComposeProjectSpec project;
@@ -523,7 +540,7 @@ public static class DeploymentPlanBuilder
         var allNetworks = s.Networks.Select(n => n.DockerName).Concat(routes.Count > 0 ? [c.ProxyNetwork] : []).Distinct().ToList();
         return new DeploymentPlan
         {
-            ServerId = c.ServerId, JobId = c.JobId, OrganizationId = c.OrganizationId, OnLog = c.OnLog, PreviousContainer = c.PreviousContainer, Hooks = s.Hooks,
+            ServerId = c.ServerId, JobId = c.JobId, OrganizationId = c.OrganizationId, OnLog = c.OnLog, PreviousContainer = c.PreviousContainer, Hooks = s.Hooks, Takeover = c.Takeover,
             Networks = allNetworks, InternalNetworks = s.Networks.Where(n => n.Internal).Select(n => n.DockerName).ToHashSet(),
             Compose = project with { OverrideFile = overrideFile, Env = interpolation, RegistryAuths = c.Registry is null ? null : [c.Registry] },
         };

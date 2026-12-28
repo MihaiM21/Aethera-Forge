@@ -48,6 +48,9 @@ public sealed class DeploymentPlan
     /// <summary>Set for compose applications; they bypass the build and image steps and use the compose strategy.</summary>
     public ComposeProjectSpec? Compose { get; init; }
 
+    /// <summary>Set when this deployment takes the data of a copy on another platform over (ADR 0020).</summary>
+    public DataTakeoverSteps? Takeover { get; init; }
+
     /// <summary>Commands run around the switch to the new version.</summary>
     public DeployHooks? Hooks { get; init; }
 
@@ -106,6 +109,20 @@ public sealed class DeploymentPlan
     public Guid? JobId { get; init; }
     public Guid? OrganizationId { get; init; }
     public Action<LogEntry>? OnLog { get; init; }
+}
+
+/// <summary>
+/// What a deployment does around the start of its containers when it takes data over. Both throw <see cref="DeploymentFailure"/>.
+/// </summary>
+/// <param name="CopyAsync">Runs when the image is ready and the workload's own old container is stopped: the volumes get their data.</param>
+/// <param name="CheckAsync">Runs when the new containers are healthy, before the deployment counts as running.</param>
+public sealed record DataTakeoverSteps(Func<CancellationToken, Task> CopyAsync, Func<CancellationToken, Task> CheckAsync)
+{
+    /// <summary>
+    /// The volumes are being written: the version that ran on them must not be started again if the deployment fails. The other platform's copy is
+    /// what goes back to work then.
+    /// </summary>
+    public bool Copying { get; set; }
 }
 
 /// <summary>What the image that is about to run says about itself (<c>image.inspect</c>).</summary>

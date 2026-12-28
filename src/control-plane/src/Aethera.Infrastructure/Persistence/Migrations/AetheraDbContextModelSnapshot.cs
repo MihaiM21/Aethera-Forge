@@ -1005,6 +1005,10 @@ namespace Aethera.Infrastructure.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("inline_content");
 
+                    b.Property<bool>("PublishPorts")
+                        .HasColumnType("boolean")
+                        .HasColumnName("publish_ports");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
@@ -3397,6 +3401,14 @@ namespace Aethera.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("organization_id");
 
+                    b.Property<int?>("ProxyHttpPort")
+                        .HasColumnType("integer")
+                        .HasColumnName("proxy_http_port");
+
+                    b.Property<int?>("ProxyHttpsPort")
+                        .HasColumnType("integer")
+                        .HasColumnName("proxy_https_port");
+
                     b.Property<string>("PublicIp")
                         .HasMaxLength(45)
                         .HasColumnType("character varying(45)")
@@ -3544,6 +3556,8 @@ namespace Aethera.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_servers_max_concurrent_builds", "max_concurrent_builds >= 1");
 
                             t.HasCheckConstraint("ck_servers_mesh_listen_port", "mesh_listen_port IS NULL OR mesh_listen_port BETWEEN 1 AND 65535");
+
+                            t.HasCheckConstraint("ck_servers_proxy_ports", "COALESCE(proxy_http_port, 80) BETWEEN 1 AND 65535 AND COALESCE(proxy_https_port, 443) BETWEEN 1 AND 65535 AND COALESCE(proxy_http_port, 80) <> COALESCE(proxy_https_port, 443)");
 
                             t.HasCheckConstraint("ck_servers_ssh_port", "ssh_port BETWEEN 1 AND 65535");
                         });
@@ -4160,6 +4174,10 @@ namespace Aethera.Infrastructure.Persistence.Migrations
                         .HasColumnName("custom_labels")
                         .HasDefaultValueSql("'{}'::jsonb");
 
+                    b.Property<DateTimeOffset?>("DataMovedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("data_moved_at");
+
                     b.Property<DateTimeOffset?>("DeletedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("deleted_at");
@@ -4181,6 +4199,20 @@ namespace Aethera.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("EnvironmentId")
                         .HasColumnType("uuid")
                         .HasColumnName("environment_id");
+
+                    b.PrimitiveCollection<List<string>>("FormerContainers")
+                        .HasColumnType("text[]")
+                        .HasColumnName("former_containers");
+
+                    b.Property<string>("ImportedFrom")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("imported_from");
+
+                    b.Property<string>("ImportedId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("imported_id");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -4316,6 +4348,10 @@ namespace Aethera.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("CurrentDeploymentId")
                         .HasDatabaseName("ix_workloads_current_deployment_id");
+
+                    b.HasIndex("ImportedId")
+                        .HasDatabaseName("ix_workloads_imported_id")
+                        .HasFilter("imported_id IS NOT NULL");
 
                     b.HasIndex("ServerId")
                         .HasDatabaseName("ix_workloads_server_id");

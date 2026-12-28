@@ -17,6 +17,9 @@ public class Project : SoftDeletableEntity
 /// <summary>A deployment target grouping inside a project (development, staging, production, ...).</summary>
 public class ProjectEnvironment : SoftDeletableEntity
 {
+    /// <summary>The network of an environment is named after the first 8 digits of its id, which must not be a time (see <see cref="Workload"/>).</summary>
+    public ProjectEnvironment() => Id = Guid.NewGuid();
+
     public Guid ProjectId { get; set; }
     public Project Project { get; set; } = null!;
     public required string Name { get; set; }

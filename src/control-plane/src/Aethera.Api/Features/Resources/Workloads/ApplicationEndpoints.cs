@@ -259,14 +259,14 @@ internal static class ApplicationEndpoints
         a.Id, a.Name, a.Slug, a.Description, a.Environment.ProjectId, a.EnvironmentId, a.ServerId, a.SourceKind, WorkloadSupport.StatusOf(a),
         a.GitSource is { } g ? new GitSourceResponse(g.Provider, g.RepositoryUrl, g.Branch, g.CommitPin, g.GitCredentialId, g.AutoDeploy) : null,
         a.ImageSource is { } i ? new ImageSourceResponse(i.RegistryId, i.Image, i.Tag, i.PullPolicy) : null,
-        a.ComposeSource is { } c ? new ComposeSourceResponse(c.FilePath, c.InlineContent) : null,
+        a.ComposeSource is { } c ? new ComposeSourceResponse(c.FilePath, c.InlineContent, c.PublishPorts) : null,
         a.BuildConfig is { } b
             ? new BuildConfigResponse(b.Engine, b.Context, b.DockerfilePath, b.DockerfileInline, b.InstallCommand, b.BuildCommand, b.StartCommand,
                 b.OutputDirectory, ToJson(b.BuildArgs), b.CacheEnabled, b.TargetPlatform)
             : null,
         RuntimeMapper.ToResponse(a), ToJson(a.CustomLabels), a.CreatedAt, a.UpdatedAt,
         new DeploySettingsResponse(a.PreDeployCommand, a.PostDeployCommand, a.HookService, Aethera.Engine.Git.WatchPathMatcher.Parse(a.WatchPaths)),
-        a.BuildServerId, warnings ?? []);
+        a.BuildServerId, warnings ?? [], a.ImportedFrom);
 
     // A JsonObject, not a dictionary: dictionary keys would be run through the camelCase policy, and build argument names are exact.
     private static JsonObject ToJson(IReadOnlyDictionary<string, string> values)
@@ -357,6 +357,7 @@ internal static class ApplicationEndpoints
             var existing = app.ComposeSource ??= new ComposeSource { ApplicationId = app.Id, Application = app };
             if (has("compose.filePath")) existing.FilePath = BuildInputRules.NormalizeRelativePath(compose.FilePath);
             if (has("compose.inlineContent")) existing.InlineContent = string.IsNullOrWhiteSpace(compose.InlineContent) ? null : compose.InlineContent;
+            if (has("compose.publishPorts") && compose.PublishPorts is { } publish) existing.PublishPorts = publish;
             if (!(existing.FilePath is not null ^ existing.InlineContent is not null))
                 throw new ApiProblemException(ApiProblems.Validation([FieldError.AtPointer("/compose/filePath", "required",
                     "Provide exactly one of filePath (a file in the repository) or inlineContent.")]));

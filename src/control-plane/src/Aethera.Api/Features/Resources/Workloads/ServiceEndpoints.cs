@@ -66,7 +66,7 @@ public sealed record UpdateServiceRequest
 public sealed record ServiceResponse(
     Guid Id, string Name, string Slug, string? Description, Guid ProjectId, Guid EnvironmentId, Guid ServerId, string TemplateKey,
     string? TemplateVersion, string Image, JsonNode? Config, WorkloadStatusResponse State, RuntimeResponse Runtime,
-    DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, IReadOnlyList<string>? Warnings = null);
+    DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, IReadOnlyList<string>? Warnings = null, string? ImportedFrom = null);
 
 public sealed record ServiceSummary(
     Guid Id, string Name, string Slug, string? Description, Guid ProjectId, Guid EnvironmentId, Guid ServerId, string TemplateKey,
@@ -288,7 +288,7 @@ internal static class ServiceEndpoints
 
     internal static ServiceResponse ToResponse(Service s, IReadOnlyList<string>? warnings = null) => new(
         s.Id, s.Name, s.Slug, s.Description, s.Environment.ProjectId, s.EnvironmentId, s.ServerId, s.TemplateKey, s.TemplateVersion, s.Image,
-        JsonNode.Parse(s.ConfigJson), WorkloadSupport.StatusOf(s), RuntimeMapper.ToResponse(s), s.CreatedAt, s.UpdatedAt, warnings ?? []);
+        JsonNode.Parse(s.ConfigJson), WorkloadSupport.StatusOf(s), RuntimeMapper.ToResponse(s), s.CreatedAt, s.UpdatedAt, warnings ?? [], s.ImportedFrom);
 
     private static ServiceSummary ToSummary(Service s) => new(
         s.Id, s.Name, s.Slug, s.Description, s.Environment.ProjectId, s.EnvironmentId, s.ServerId, s.TemplateKey, s.TemplateVersion, s.Image,
@@ -320,9 +320,10 @@ internal static class ServiceFactory
     /// (random strong passwords, encrypted with the master key) and linked as secret-backed environment variables; no value appears anywhere
     /// else.
     /// </summary>
+    /// <param name="withData">False leaves the template's variables and volumes out: an import brings its own.</param>
     public static Service Build(
         SecretVault vault, Guid org, ProjectEnvironment environment, Server server, ServiceTemplate template, string name, string slug,
-        string? description, string? version, string? imageOverride, JsonObject? config)
+        string? description, string? version, string? imageOverride, JsonObject? config, bool withData = true)
     {
         var chosen = ServiceTemplates.Version(template, version);
         config ??= new JsonObject();
@@ -347,6 +348,8 @@ internal static class ServiceFactory
 
         foreach (var port in template.Ports)
             service.Ports.Add(new WorkloadPort { WorkloadId = service.Id, ContainerPort = port.ContainerPort, Protocol = PortProtocol.Tcp, IsHttp = port.IsHttp });
+
+        if (!withData) return service;
 
         var shortId = service.Id.ToString("N")[^8..];
         foreach (var volume in template.Volumes)

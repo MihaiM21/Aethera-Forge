@@ -18,6 +18,15 @@ public sealed class ProxyOptions
     public bool Staging { get; set; }
 
     /// <summary>
+    /// Host ports of the proxy on the control plane's own machine when it is first connected (<c>AETHERA_PROXY_HTTP_PORT</c>, written by the
+    /// installer when another proxy holds 80 or 443, ADR 0017). After that the server's own setting counts.
+    /// </summary>
+    public int HttpPort { get; set; } = 80;
+
+    /// <inheritdoc cref="HttpPort"/>
+    public int HttpsPort { get; set; } = 443;
+
+    /// <summary>
     /// The domain of the Aethera UI (<c>AETHERA_DOMAIN</c>): the first value of Settings &gt; System, which wins once saved there (ADR 0011).
     /// Empty = the UI is only served on its own port.
     /// </summary>

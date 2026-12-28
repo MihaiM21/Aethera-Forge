@@ -42,6 +42,10 @@ su postgres -s /bin/bash -c "cd /tmp && $PGBIN/pg_ctl -D $D/data -m immediate st
 
 `bash deploy/install-e2e.sh` is the Phase 5 check: `install.sh` on a throw-away Docker-in-Docker host, then the updater for real (an update, a failed pull, a rollback with the database restored) and a `pg_dump` backup. It builds the images when they are missing (minutes the first time) and needs Docker only.
 
+`bash deploy/coexistence-e2e.sh` checks ADR 0017: Aethera installed next to another Traefik that holds 80, 443 and 8080, the UI port change and the take-over of 80 and 443. It needs Docker only.
+
+`bash deploy/handover-e2e.sh` checks ADR 0019 to 0021: two applications move from a stand-in for Coolify (with its Caddy) to Aethera and back while clients send requests without a pause, then a PostgreSQL under constant writes and an application with a volume move with their data, then Aethera takes ports 80 and 443 over and gives them back. `E2E_PARTS=visitors`, `data` or `ports` runs one part. It needs Docker only.
+
 Agent:
 ```bash
 cd src/agent && go vet ./... && go test ./... && make cross   # static linux/amd64 + arm64 in dist/

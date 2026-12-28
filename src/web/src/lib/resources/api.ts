@@ -8,6 +8,7 @@ import type {
   CoolifyImport,
   CoolifyImportRequest,
   CoolifyPreview,
+  Handover,
   CreateApplicationRequest,
   ComposeInspect,
   CreateDomainRequest,
@@ -54,6 +55,7 @@ import type {
   ServiceSummary,
   ServiceTemplate,
   SystemVersion,
+  HttpPort,
   LocalServer,
   ProxySettings,
   ProxySettingsUpdated,
@@ -68,6 +70,7 @@ import type {
   Webhook,
   WebhookDelivery,
   WebhookSetupRequest,
+  WorkloadKind,
 } from "./types";
 
 type Signal = { signal?: AbortSignal };
@@ -242,6 +245,13 @@ export function createResourcesApi(client: ApiClient) {
       test: (id: string) => client.post<RegistryTestResult>(`/registries/${enc(id)}/test`),
     },
 
+    /** Where the visitors of an application imported from Coolify go, and moving them (administrators). */
+    handover: {
+      get: (kind: WorkloadKind, id: string, o: Signal = {}) => client.get<Handover>(`${workload(kind, id)}/handover`, o),
+      switch: (kind: WorkloadKind, id: string, body: { leaveData?: boolean; copyData?: boolean; publishPorts?: boolean } = {}) =>
+        client.post<Job>(`${workload(kind, id)}/handover/switch`, body),
+      revert: (kind: WorkloadKind, id: string) => client.post<Job>(`${workload(kind, id)}/handover/revert`, {}),
+    },
     imports: {
       previewCoolify: (body: { url: string; token: string }) => client.post<CoolifyPreview>("/imports/coolify/preview", body),
       fromCoolify: (body: CoolifyImportRequest) => client.post<CoolifyImport>("/imports/coolify", body),
@@ -299,6 +309,10 @@ export function createResourcesApi(client: ApiClient) {
       localServer: (o: Signal = {}) => client.get<LocalServer>("/system/local-server", o),
       /** Makes this machine a deployment server: creates it and has the updater container start its agent. Poll `localServer`. */
       enableLocalServer: () => client.post<LocalServer>("/system/local-server", {}),
+      /** The host port of the UI and the state of the last change (administrators). */
+      httpPort: (o: Signal = {}) => client.get<HttpPort>("/system/http-port", o),
+      /** Has the updater move the UI to another port; the API restarts and then answers there. */
+      setHttpPort: (port: number) => client.put<HttpPort>("/system/http-port", { port }),
       maintenance: (o: Signal = {}) => client.get<Maintenance>("/system/maintenance", o),
       runMaintenance: () => client.post<MaintenanceReport>("/system/maintenance/run"),
       /** The Let's Encrypt account and the domain of the Aethera UI (administrators). */

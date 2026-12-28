@@ -133,7 +133,7 @@ jobs:
       - uses: actions/checkout@v7
       - name: Shell scripts
         run: |
-          shellcheck -S warning deploy/install.sh deploy/install-agent.sh deploy/aethera-ctl.sh deploy/install-e2e.sh deploy/docker/control-plane-entrypoint.sh deploy/docker/agent-entrypoint.sh
+          shellcheck -S warning deploy/install.sh deploy/install-agent.sh deploy/aethera-ctl.sh deploy/install-e2e.sh deploy/coexistence-e2e.sh deploy/handover-e2e.sh deploy/docker/control-plane-entrypoint.sh deploy/docker/agent-entrypoint.sh
       - name: Production compose file
         run: |
           export AETHERA_DB_PASSWORD=x AETHERA_MASTER_KEY=y AETHERA_PUBLIC_HOST=localhost

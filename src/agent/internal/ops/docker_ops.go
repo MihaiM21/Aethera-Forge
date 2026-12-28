@@ -398,6 +398,16 @@ func (d *Deps) volumeList(ctx context.Context, env *dispatch.Env) (*agentv1.Comm
 			v.RefCount = int32(refs[v.GetName()])
 		}
 	}
+	if env.Cmd.GetVolumeList().GetIncludeSizes() {
+		// Best effort: without them the sizes stay -1, unknown.
+		if sizes, serr := d.Docker.VolumeSizes(ctx); serr == nil {
+			for _, v := range vols {
+				if size, ok := sizes[v.GetName()]; ok {
+					v.SizeBytes = size
+				}
+			}
+		}
+	}
 	return &agentv1.CommandResult{Result: &agentv1.CommandResult_VolumeList{VolumeList: &agentv1.VolumeListResult{Volumes: vols}}}, nil
 }
 

@@ -77,6 +77,7 @@ message Command {
     HealthProbe health_probe = 80;
     // Reverse proxy.
     ProxyEnsure proxy_ensure = 90;
+    ProxyCertificates proxy_certificates = 91;
     // System.
     DiscoveryRefresh discovery_refresh = 100;
     SystemPrune system_prune = 101;
@@ -213,6 +214,54 @@ message ProxyEnsure {
   // domain). Written next to the static config and reloaded live: a change
   // never recreates the proxy container. Empty = no dynamic routes.
   bytes dynamic_config = 8;
+  // Host ports the proxy is published on; 0 = 80 and 443. Other ports let it run
+  // next to a proxy that still holds 80 and 443 (ADR 0017). Agents without the
+  // capability "proxy.ports" ignore these fields, so the control plane never
+  // sends such a command to them.
+  uint32 http_port = 9;
+  uint32 https_port = 10;
+  // Exchange ports 80 and 443 with another platform's proxy while visitors
+  // keep coming (ADR 0021). Only sent to agents with the capability
+  // "proxy.takeover".
+  ProxyTakeover takeover = 11;
+}
+
+// ProxyTakeover moves ports 80 and 443 from the proxy of another platform to
+// Aethera's, or back. A second proxy with the certificates of both serves new
+// connections meanwhile, and the old one finishes what it has.
+message ProxyTakeover {
+  // "coolify": its container is coolify-proxy, with Caddy.
+  string platform = 1;
+  // The other direction: the platform's proxy is started again on the ports
+  // this command takes Aethera's proxy off (http_port, https_port).
+  bool give_back = 2;
+  // What has to work before any visitor is moved.
+  repeated ProxySite sites = 3;
+}
+
+message ProxySite {
+  string host = 1;
+  // Empty = "/".
+  string path = 2;
+  bool https = 3;
+}
+
+// ProxyCertificates lists the certificates another platform's proxy holds.
+// Private keys never leave the server.
+message ProxyCertificates {
+  // As in ProxyTakeover.
+  string platform = 1;
+}
+
+message ProxyCertificatesResult {
+  repeated ProxyCertificate certificates = 1;
+}
+
+message ProxyCertificate {
+  // Host names it is valid for.
+  repeated string names = 1;
+  string issuer = 2;
+  google.protobuf.Timestamp not_after = 3;
 }
 
 message ProxyEnsureResult {
@@ -224,6 +273,8 @@ message ProxyEnsureResult {
   bool changed = 5;
   // SHA-256 (hex) of the applied configuration.
   string config_sha256 = 6;
+  // Host names whose certificates were taken over from the other platform.
+  repeated string certificates_imported = 7;
 }
 
 // ---------------------------------------------------------------------------
@@ -327,6 +378,7 @@ message CommandResult {
     LogStreamStartResult log_stream_start = 70;
     HealthProbeResult health_probe = 80;
     ProxyEnsureResult proxy_ensure = 90;
+    ProxyCertificatesResult proxy_certificates = 91;
     DiscoveryReport discovery = 100;
     AgentSelfUpdateResult agent_self_update = 102;
     ContainerExecResult container_exec = 110;

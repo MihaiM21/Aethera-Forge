@@ -28,6 +28,9 @@ public sealed class UpdateOptions
     /// </summary>
     public string ControlDirectory { get; set; } = "/data/updater";
 
+    /// <summary>The host port the UI and API are published on (<c>AETHERA_HTTP_PORT</c>), as the compose file passes it. Null = not known (a development run).</summary>
+    public int? PublishedHttpPort { get; set; }
+
     public TimeSpan Interval => TimeSpan.FromHours(Math.Max(0.01, IntervalHours));
 }
 

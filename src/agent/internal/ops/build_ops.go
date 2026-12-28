@@ -24,11 +24,15 @@ const (
 	// CapBuildQuota (ADR 0012) is advertised when builds can run in the BuildKit builder container `aethera-buildkit` with the server's
 	// build limits. The control plane only sends BuildRequest.builder_limits to an agent that lists it.
 	CapBuildQuota = "build.quota"
-	CapCompose  = "compose.v2"
+	CapCompose    = "compose.v2"
 	// CapComposeGit (compose projects checked out of a Git repository, ComposeInspect) is advertised when compose is wired
 	// and the git CLI is installed.
 	CapComposeGit = "compose.git"
 	CapProxy      = "proxy.traefik"
+	// CapProxyPorts (ADR 0017): ProxyEnsure.http_port and https_port are honoured.
+	CapProxyPorts = "proxy.ports"
+	// CapProxyTakeover (ADR 0021): ProxyEnsure.takeover and ProxyCertificates.
+	CapProxyTakeover = "proxy.takeover"
 )
 
 // logWriters opens a lossless log stream for a build/deploy operation. Output is masked with the secrets carried by the
@@ -220,6 +224,14 @@ func (d *Deps) proxyEnsure(ctx context.Context, env *dispatch.Env) (*agentv1.Com
 	return &agentv1.CommandResult{Result: &agentv1.CommandResult_ProxyEnsure{ProxyEnsure: res}}, nil
 }
 
+func (d *Deps) proxyCertificates(ctx context.Context, env *dispatch.Env) (*agentv1.CommandResult, error) {
+	res, err := d.Proxy.Certificates(ctx, env.Cmd.GetProxyCertificates())
+	if err != nil {
+		return nil, err
+	}
+	return &agentv1.CommandResult{Result: &agentv1.CommandResult_ProxyCertificates{ProxyCertificates: res}}, nil
+}
+
 // registerPhase3 wires the build, compose and proxy arms for the subsystems that were configured.
 func (d *Deps) registerPhase3(r func(string, string, dispatch.Handler)) {
 	if d.Builder != nil {
@@ -237,6 +249,9 @@ func (d *Deps) registerPhase3(r func(string, string, dispatch.Handler)) {
 	}
 	if d.Proxy != nil {
 		r("proxy_ensure", CapProxy, d.proxyEnsure)
+		if d.Proxy.Redirect != nil {
+			r("proxy_certificates", CapProxyTakeover, d.proxyCertificates)
+		}
 	}
 }
 
@@ -263,7 +278,10 @@ func (d *Deps) phase3Capabilities() []string {
 		}
 	}
 	if d.Proxy != nil {
-		c = append(c, CapProxy)
+		c = append(c, CapProxy, CapProxyPorts)
+		if d.Proxy.Redirect != nil {
+			c = append(c, CapProxyTakeover)
+		}
 	}
 	return c
 }

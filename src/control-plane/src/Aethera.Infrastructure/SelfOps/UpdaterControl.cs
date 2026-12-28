@@ -11,6 +11,10 @@ public sealed record UpdaterStatus(bool Available, string State, string? TargetV
 /// <summary>State of enabling this machine's agent: <c>idle</c>, <c>requested</c>, <c>starting</c>, <c>done</c> or <c>failed</c>.</summary>
 public sealed record LocalAgentStatus(bool Available, string State, string? Message);
 
+/// <summary>State of moving the UI to another host port (ADR 0017): <c>idle</c>, <c>requested</c>, <c>applying</c>, <c>done</c> or <c>failed</c>.</summary>
+/// <param name="Available">An updater that can do it is running.</param>
+public sealed record HttpPortStatus(bool Available, string State, int? Port, string? Message, DateTimeOffset? UpdatedAt);
+
 /// <summary>
 /// The file protocol between the control plane and the updater container (<see cref="UpdateOptions.ControlDirectory"/>): the API never
 /// touches Docker. It writes <c>request.json</c> (atomically); the updater, which holds the Docker socket and the compose project,
@@ -72,6 +76,44 @@ public sealed class UpdaterControl(IOptions<UpdateOptions> options, IClock clock
         var temp = RequestPath + ".tmp";
         await File.WriteAllTextAsync(temp, JsonSerializer.Serialize(new UpdateRequestFile(version, requestedBy, clock.UtcNow), Json), cancellationToken);
         File.Move(temp, RequestPath, overwrite: true);
+    }
+
+    // ---- the UI's host port (ADR 0017) -------------------------------------------------------------------------------------------
+
+    /// <summary>What an updater that can change the port writes into its <c>alive</c> file.</summary>
+    public const string PortCapability = "port.v1";
+
+    private string PortRequestPath => Path.Combine(Dir, "port-request.json");
+    private string PortStatusPath => Path.Combine(Dir, "port-status.json");
+
+    public static bool InFlight(HttpPortStatus status) => status.State is "requested" or "applying";
+
+    public async Task<HttpPortStatus> GetHttpPortStatusAsync(CancellationToken cancellationToken)
+    {
+        var available = false;
+        try
+        {
+            available = IsAvailable() && (await File.ReadAllTextAsync(AlivePath, cancellationToken)).Contains(PortCapability, StringComparison.Ordinal);
+            if (File.Exists(PortRequestPath) && await ReadAsync<PortRequestFile>(PortRequestPath, cancellationToken) is { } pending)
+                return new HttpPortStatus(available, "requested", pending.Port, "Waiting for the updater to pick the request up.", pending.RequestedAt);
+            var status = File.Exists(PortStatusPath) ? await ReadAsync<PortStatusFile>(PortStatusPath, cancellationToken) : null;
+            return status is null
+                ? new HttpPortStatus(available, "idle", null, null, null)
+                : new HttpPortStatus(available, status.State ?? "idle", status.Port, status.Message, status.UpdatedAt);
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            return new HttpPortStatus(available, "idle", null, null, null);
+        }
+    }
+
+    /// <summary>Asks the updater to publish the UI on <paramref name="port"/>. The caller has checked the status.</summary>
+    public async Task RequestHttpPortAsync(int port, CancellationToken cancellationToken)
+    {
+        Directory.CreateDirectory(Dir);
+        var temp = PortRequestPath + ".tmp";
+        await File.WriteAllTextAsync(temp, JsonSerializer.Serialize(new PortRequestFile(port, clock.UtcNow), Json), cancellationToken);
+        File.Move(temp, PortRequestPath, overwrite: true);
     }
 
     // ---- the agent of this machine ---------------------------------------------------------------------------------------------
@@ -143,6 +185,10 @@ public sealed class UpdaterControl(IOptions<UpdateOptions> options, IClock clock
         await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         return await JsonSerializer.DeserializeAsync<T>(stream, Json, cancellationToken);
     }
+
+    private sealed record PortRequestFile(int Port, DateTimeOffset RequestedAt);
+
+    private sealed record PortStatusFile(string? State, int? Port, string? Message, DateTimeOffset? UpdatedAt);
 
     private sealed record LocalAgentRequestFile(string JoinToken, string CaSha256, string Endpoint, string Name, DateTimeOffset RequestedAt);
 

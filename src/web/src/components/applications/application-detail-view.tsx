@@ -26,6 +26,7 @@ import type { Application, Domain, Page } from "@/lib/resources/types";
 import { serversApi, type ServersApi } from "@/lib/servers/api";
 import { formatAgo, toNum } from "@/lib/servers/format";
 import { usePolled, type Polled } from "@/lib/servers/use-polled";
+import { HandoverPanel } from "./handover-panel";
 import { useResourceId } from "@/lib/use-resource-id";
 import { AppLinks, buildAppLinks, hasPublicHttpPublishedPort, resolveServerHost } from "./app-links";
 import { DeploySettingsForm } from "./deploy-settings";
@@ -408,7 +409,8 @@ export function ApplicationDetailView({ api = resourcesApi, servers = serversApi
               </TabsTrigger>
             ))}
           </TabsList>
-          <TabsContent value="overview">
+          <TabsContent value="overview" className="grid gap-6">
+            {a.importedFrom === "coolify" && admin && <HandoverPanel id={a.id} api={api} servers={servers} />}
             <OverviewTab
               app={a}
               api={api}

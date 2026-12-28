@@ -13,7 +13,7 @@ import (
 
 func newManager(t *testing.T) (*Manager, *dockertest.Fake) {
 	f := dockertest.New()
-	return &Manager{Docker: f, Dir: t.TempDir()}, f
+	return &Manager{Docker: f, Dir: t.TempDir(), PortInUse: func(uint32) bool { return false }}, f
 }
 
 func calls(f *dockertest.Fake, prefix string) int {

@@ -134,6 +134,7 @@ type Command struct {
 	//	*Command_LogStreamStop
 	//	*Command_HealthProbe
 	//	*Command_ProxyEnsure
+	//	*Command_ProxyCertificates
 	//	*Command_DiscoveryRefresh
 	//	*Command_SystemPrune
 	//	*Command_AgentSelfUpdate
@@ -518,6 +519,15 @@ func (x *Command) GetProxyEnsure() *ProxyEnsure {
 	return nil
 }
 
+func (x *Command) GetProxyCertificates() *ProxyCertificates {
+	if x != nil {
+		if x, ok := x.Request.(*Command_ProxyCertificates); ok {
+			return x.ProxyCertificates
+		}
+	}
+	return nil
+}
+
 func (x *Command) GetDiscoveryRefresh() *DiscoveryRefresh {
 	if x != nil {
 		if x, ok := x.Request.(*Command_DiscoveryRefresh); ok {
@@ -753,6 +763,10 @@ type Command_ProxyEnsure struct {
 	ProxyEnsure *ProxyEnsure `protobuf:"bytes,90,opt,name=proxy_ensure,json=proxyEnsure,proto3,oneof"`
 }
 
+type Command_ProxyCertificates struct {
+	ProxyCertificates *ProxyCertificates `protobuf:"bytes,91,opt,name=proxy_certificates,json=proxyCertificates,proto3,oneof"`
+}
+
 type Command_DiscoveryRefresh struct {
 	// System.
 	DiscoveryRefresh *DiscoveryRefresh `protobuf:"bytes,100,opt,name=discovery_refresh,json=discoveryRefresh,proto3,oneof"`
@@ -862,6 +876,8 @@ func (*Command_LogStreamStop) isCommand_Request() {}
 func (*Command_HealthProbe) isCommand_Request() {}
 
 func (*Command_ProxyEnsure) isCommand_Request() {}
+
+func (*Command_ProxyCertificates) isCommand_Request() {}
 
 func (*Command_DiscoveryRefresh) isCommand_Request() {}
 
@@ -1529,6 +1545,16 @@ type ProxyEnsure struct {
 	// domain). Written next to the static config and reloaded live: a change
 	// never recreates the proxy container. Empty = no dynamic routes.
 	DynamicConfig []byte `protobuf:"bytes,8,opt,name=dynamic_config,json=dynamicConfig,proto3" json:"dynamic_config,omitempty"`
+	// Host ports the proxy is published on; 0 = 80 and 443. Other ports let it run
+	// next to a proxy that still holds 80 and 443 (ADR 0017). Agents without the
+	// capability "proxy.ports" ignore these fields, so the control plane never
+	// sends such a command to them.
+	HttpPort  uint32 `protobuf:"varint,9,opt,name=http_port,json=httpPort,proto3" json:"http_port,omitempty"`
+	HttpsPort uint32 `protobuf:"varint,10,opt,name=https_port,json=httpsPort,proto3" json:"https_port,omitempty"`
+	// Exchange ports 80 and 443 with another platform's proxy while visitors
+	// keep coming (ADR 0021). Only sent to agents with the capability
+	// "proxy.takeover".
+	Takeover      *ProxyTakeover `protobuf:"bytes,11,opt,name=takeover,proto3" json:"takeover,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1619,6 +1645,307 @@ func (x *ProxyEnsure) GetDynamicConfig() []byte {
 	return nil
 }
 
+func (x *ProxyEnsure) GetHttpPort() uint32 {
+	if x != nil {
+		return x.HttpPort
+	}
+	return 0
+}
+
+func (x *ProxyEnsure) GetHttpsPort() uint32 {
+	if x != nil {
+		return x.HttpsPort
+	}
+	return 0
+}
+
+func (x *ProxyEnsure) GetTakeover() *ProxyTakeover {
+	if x != nil {
+		return x.Takeover
+	}
+	return nil
+}
+
+// ProxyTakeover moves ports 80 and 443 from the proxy of another platform to
+// Aethera's, or back. A second proxy with the certificates of both serves new
+// connections meanwhile, and the old one finishes what it has.
+type ProxyTakeover struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// "coolify": its container is coolify-proxy, with Caddy.
+	Platform string `protobuf:"bytes,1,opt,name=platform,proto3" json:"platform,omitempty"`
+	// The other direction: the platform's proxy is started again on the ports
+	// this command takes Aethera's proxy off (http_port, https_port).
+	GiveBack bool `protobuf:"varint,2,opt,name=give_back,json=giveBack,proto3" json:"give_back,omitempty"`
+	// What has to work before any visitor is moved.
+	Sites         []*ProxySite `protobuf:"bytes,3,rep,name=sites,proto3" json:"sites,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProxyTakeover) Reset() {
+	*x = ProxyTakeover{}
+	mi := &file_aethera_agent_v1_commands_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProxyTakeover) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProxyTakeover) ProtoMessage() {}
+
+func (x *ProxyTakeover) ProtoReflect() protoreflect.Message {
+	mi := &file_aethera_agent_v1_commands_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProxyTakeover.ProtoReflect.Descriptor instead.
+func (*ProxyTakeover) Descriptor() ([]byte, []int) {
+	return file_aethera_agent_v1_commands_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *ProxyTakeover) GetPlatform() string {
+	if x != nil {
+		return x.Platform
+	}
+	return ""
+}
+
+func (x *ProxyTakeover) GetGiveBack() bool {
+	if x != nil {
+		return x.GiveBack
+	}
+	return false
+}
+
+func (x *ProxyTakeover) GetSites() []*ProxySite {
+	if x != nil {
+		return x.Sites
+	}
+	return nil
+}
+
+type ProxySite struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Host  string                 `protobuf:"bytes,1,opt,name=host,proto3" json:"host,omitempty"`
+	// Empty = "/".
+	Path          string `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
+	Https         bool   `protobuf:"varint,3,opt,name=https,proto3" json:"https,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProxySite) Reset() {
+	*x = ProxySite{}
+	mi := &file_aethera_agent_v1_commands_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProxySite) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProxySite) ProtoMessage() {}
+
+func (x *ProxySite) ProtoReflect() protoreflect.Message {
+	mi := &file_aethera_agent_v1_commands_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProxySite.ProtoReflect.Descriptor instead.
+func (*ProxySite) Descriptor() ([]byte, []int) {
+	return file_aethera_agent_v1_commands_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *ProxySite) GetHost() string {
+	if x != nil {
+		return x.Host
+	}
+	return ""
+}
+
+func (x *ProxySite) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *ProxySite) GetHttps() bool {
+	if x != nil {
+		return x.Https
+	}
+	return false
+}
+
+// ProxyCertificates lists the certificates another platform's proxy holds.
+// Private keys never leave the server.
+type ProxyCertificates struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// As in ProxyTakeover.
+	Platform      string `protobuf:"bytes,1,opt,name=platform,proto3" json:"platform,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProxyCertificates) Reset() {
+	*x = ProxyCertificates{}
+	mi := &file_aethera_agent_v1_commands_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProxyCertificates) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProxyCertificates) ProtoMessage() {}
+
+func (x *ProxyCertificates) ProtoReflect() protoreflect.Message {
+	mi := &file_aethera_agent_v1_commands_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProxyCertificates.ProtoReflect.Descriptor instead.
+func (*ProxyCertificates) Descriptor() ([]byte, []int) {
+	return file_aethera_agent_v1_commands_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *ProxyCertificates) GetPlatform() string {
+	if x != nil {
+		return x.Platform
+	}
+	return ""
+}
+
+type ProxyCertificatesResult struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Certificates  []*ProxyCertificate    `protobuf:"bytes,1,rep,name=certificates,proto3" json:"certificates,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProxyCertificatesResult) Reset() {
+	*x = ProxyCertificatesResult{}
+	mi := &file_aethera_agent_v1_commands_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProxyCertificatesResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProxyCertificatesResult) ProtoMessage() {}
+
+func (x *ProxyCertificatesResult) ProtoReflect() protoreflect.Message {
+	mi := &file_aethera_agent_v1_commands_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProxyCertificatesResult.ProtoReflect.Descriptor instead.
+func (*ProxyCertificatesResult) Descriptor() ([]byte, []int) {
+	return file_aethera_agent_v1_commands_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *ProxyCertificatesResult) GetCertificates() []*ProxyCertificate {
+	if x != nil {
+		return x.Certificates
+	}
+	return nil
+}
+
+type ProxyCertificate struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Host names it is valid for.
+	Names         []string               `protobuf:"bytes,1,rep,name=names,proto3" json:"names,omitempty"`
+	Issuer        string                 `protobuf:"bytes,2,opt,name=issuer,proto3" json:"issuer,omitempty"`
+	NotAfter      *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=not_after,json=notAfter,proto3" json:"not_after,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProxyCertificate) Reset() {
+	*x = ProxyCertificate{}
+	mi := &file_aethera_agent_v1_commands_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProxyCertificate) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProxyCertificate) ProtoMessage() {}
+
+func (x *ProxyCertificate) ProtoReflect() protoreflect.Message {
+	mi := &file_aethera_agent_v1_commands_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProxyCertificate.ProtoReflect.Descriptor instead.
+func (*ProxyCertificate) Descriptor() ([]byte, []int) {
+	return file_aethera_agent_v1_commands_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *ProxyCertificate) GetNames() []string {
+	if x != nil {
+		return x.Names
+	}
+	return nil
+}
+
+func (x *ProxyCertificate) GetIssuer() string {
+	if x != nil {
+		return x.Issuer
+	}
+	return ""
+}
+
+func (x *ProxyCertificate) GetNotAfter() *timestamppb.Timestamp {
+	if x != nil {
+		return x.NotAfter
+	}
+	return nil
+}
+
 type ProxyEnsureResult struct {
 	state       protoimpl.MessageState `protogen:"open.v1"`
 	Provider    string                 `protobuf:"bytes,1,opt,name=provider,proto3" json:"provider,omitempty"`
@@ -1628,14 +1955,16 @@ type ProxyEnsureResult struct {
 	// True when the container was created/replaced or its config rewritten.
 	Changed bool `protobuf:"varint,5,opt,name=changed,proto3" json:"changed,omitempty"`
 	// SHA-256 (hex) of the applied configuration.
-	ConfigSha256  string `protobuf:"bytes,6,opt,name=config_sha256,json=configSha256,proto3" json:"config_sha256,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	ConfigSha256 string `protobuf:"bytes,6,opt,name=config_sha256,json=configSha256,proto3" json:"config_sha256,omitempty"`
+	// Host names whose certificates were taken over from the other platform.
+	CertificatesImported []string `protobuf:"bytes,7,rep,name=certificates_imported,json=certificatesImported,proto3" json:"certificates_imported,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *ProxyEnsureResult) Reset() {
 	*x = ProxyEnsureResult{}
-	mi := &file_aethera_agent_v1_commands_proto_msgTypes[10]
+	mi := &file_aethera_agent_v1_commands_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1647,7 +1976,7 @@ func (x *ProxyEnsureResult) String() string {
 func (*ProxyEnsureResult) ProtoMessage() {}
 
 func (x *ProxyEnsureResult) ProtoReflect() protoreflect.Message {
-	mi := &file_aethera_agent_v1_commands_proto_msgTypes[10]
+	mi := &file_aethera_agent_v1_commands_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1660,7 +1989,7 @@ func (x *ProxyEnsureResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProxyEnsureResult.ProtoReflect.Descriptor instead.
 func (*ProxyEnsureResult) Descriptor() ([]byte, []int) {
-	return file_aethera_agent_v1_commands_proto_rawDescGZIP(), []int{10}
+	return file_aethera_agent_v1_commands_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ProxyEnsureResult) GetProvider() string {
@@ -1705,6 +2034,13 @@ func (x *ProxyEnsureResult) GetConfigSha256() string {
 	return ""
 }
 
+func (x *ProxyEnsureResult) GetCertificatesImported() []string {
+	if x != nil {
+		return x.CertificatesImported
+	}
+	return nil
+}
+
 // DiscoveryRefresh asks the agent to re-run discovery. The result carries the
 // fresh DiscoveryReport.
 type DiscoveryRefresh struct {
@@ -1715,7 +2051,7 @@ type DiscoveryRefresh struct {
 
 func (x *DiscoveryRefresh) Reset() {
 	*x = DiscoveryRefresh{}
-	mi := &file_aethera_agent_v1_commands_proto_msgTypes[11]
+	mi := &file_aethera_agent_v1_commands_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1727,7 +2063,7 @@ func (x *DiscoveryRefresh) String() string {
 func (*DiscoveryRefresh) ProtoMessage() {}
 
 func (x *DiscoveryRefresh) ProtoReflect() protoreflect.Message {
-	mi := &file_aethera_agent_v1_commands_proto_msgTypes[11]
+	mi := &file_aethera_agent_v1_commands_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1740,7 +2076,7 @@ func (x *DiscoveryRefresh) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiscoveryRefresh.ProtoReflect.Descriptor instead.
 func (*DiscoveryRefresh) Descriptor() ([]byte, []int) {
-	return file_aethera_agent_v1_commands_proto_rawDescGZIP(), []int{11}
+	return file_aethera_agent_v1_commands_proto_rawDescGZIP(), []int{16}
 }
 
 // SystemPrune is `docker system prune` with every scope opt-in. The agent
@@ -1766,7 +2102,7 @@ type SystemPrune struct {
 
 func (x *SystemPrune) Reset() {
 	*x = SystemPrune{}
-	mi := &file_aethera_agent_v1_commands_proto_msgTypes[12]
+	mi := &file_aethera_agent_v1_commands_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1778,7 +2114,7 @@ func (x *SystemPrune) String() string {
 func (*SystemPrune) ProtoMessage() {}
 
 func (x *SystemPrune) ProtoReflect() protoreflect.Message {
-	mi := &file_aethera_agent_v1_commands_proto_msgTypes[12]
+	mi := &file_aethera_agent_v1_commands_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1791,7 +2127,7 @@ func (x *SystemPrune) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SystemPrune.ProtoReflect.Descriptor instead.
 func (*SystemPrune) Descriptor() ([]byte, []int) {
-	return file_aethera_agent_v1_commands_proto_rawDescGZIP(), []int{12}
+	return file_aethera_agent_v1_commands_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *SystemPrune) GetStoppedContainers() bool {
@@ -1867,7 +2203,7 @@ type AgentSelfUpdate struct {
 
 func (x *AgentSelfUpdate) Reset() {
 	*x = AgentSelfUpdate{}
-	mi := &file_aethera_agent_v1_commands_proto_msgTypes[13]
+	mi := &file_aethera_agent_v1_commands_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1879,7 +2215,7 @@ func (x *AgentSelfUpdate) String() string {
 func (*AgentSelfUpdate) ProtoMessage() {}
 
 func (x *AgentSelfUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_aethera_agent_v1_commands_proto_msgTypes[13]
+	mi := &file_aethera_agent_v1_commands_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1892,7 +2228,7 @@ func (x *AgentSelfUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentSelfUpdate.ProtoReflect.Descriptor instead.
 func (*AgentSelfUpdate) Descriptor() ([]byte, []int) {
-	return file_aethera_agent_v1_commands_proto_rawDescGZIP(), []int{13}
+	return file_aethera_agent_v1_commands_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *AgentSelfUpdate) GetUrl() string {
@@ -1935,7 +2271,7 @@ type AgentSelfUpdateResult struct {
 
 func (x *AgentSelfUpdateResult) Reset() {
 	*x = AgentSelfUpdateResult{}
-	mi := &file_aethera_agent_v1_commands_proto_msgTypes[14]
+	mi := &file_aethera_agent_v1_commands_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1947,7 +2283,7 @@ func (x *AgentSelfUpdateResult) String() string {
 func (*AgentSelfUpdateResult) ProtoMessage() {}
 
 func (x *AgentSelfUpdateResult) ProtoReflect() protoreflect.Message {
-	mi := &file_aethera_agent_v1_commands_proto_msgTypes[14]
+	mi := &file_aethera_agent_v1_commands_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1960,7 +2296,7 @@ func (x *AgentSelfUpdateResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentSelfUpdateResult.ProtoReflect.Descriptor instead.
 func (*AgentSelfUpdateResult) Descriptor() ([]byte, []int) {
-	return file_aethera_agent_v1_commands_proto_rawDescGZIP(), []int{14}
+	return file_aethera_agent_v1_commands_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *AgentSelfUpdateResult) GetPreviousVersion() string {
@@ -1993,7 +2329,7 @@ type EmptyResult struct {
 
 func (x *EmptyResult) Reset() {
 	*x = EmptyResult{}
-	mi := &file_aethera_agent_v1_commands_proto_msgTypes[15]
+	mi := &file_aethera_agent_v1_commands_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2005,7 +2341,7 @@ func (x *EmptyResult) String() string {
 func (*EmptyResult) ProtoMessage() {}
 
 func (x *EmptyResult) ProtoReflect() protoreflect.Message {
-	mi := &file_aethera_agent_v1_commands_proto_msgTypes[15]
+	mi := &file_aethera_agent_v1_commands_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2018,7 +2354,7 @@ func (x *EmptyResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EmptyResult.ProtoReflect.Descriptor instead.
 func (*EmptyResult) Descriptor() ([]byte, []int) {
-	return file_aethera_agent_v1_commands_proto_rawDescGZIP(), []int{15}
+	return file_aethera_agent_v1_commands_proto_rawDescGZIP(), []int{20}
 }
 
 // CommandResult is the terminal report for a command; exactly one is sent per
@@ -2064,6 +2400,7 @@ type CommandResult struct {
 	//	*CommandResult_LogStreamStart
 	//	*CommandResult_HealthProbe
 	//	*CommandResult_ProxyEnsure
+	//	*CommandResult_ProxyCertificates
 	//	*CommandResult_Discovery
 	//	*CommandResult_AgentSelfUpdate
 	//	*CommandResult_ContainerExec
@@ -2077,7 +2414,7 @@ type CommandResult struct {
 
 func (x *CommandResult) Reset() {
 	*x = CommandResult{}
-	mi := &file_aethera_agent_v1_commands_proto_msgTypes[16]
+	mi := &file_aethera_agent_v1_commands_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2089,7 +2426,7 @@ func (x *CommandResult) String() string {
 func (*CommandResult) ProtoMessage() {}
 
 func (x *CommandResult) ProtoReflect() protoreflect.Message {
-	mi := &file_aethera_agent_v1_commands_proto_msgTypes[16]
+	mi := &file_aethera_agent_v1_commands_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2102,7 +2439,7 @@ func (x *CommandResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommandResult.ProtoReflect.Descriptor instead.
 func (*CommandResult) Descriptor() ([]byte, []int) {
-	return file_aethera_agent_v1_commands_proto_rawDescGZIP(), []int{16}
+	return file_aethera_agent_v1_commands_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *CommandResult) GetCommandId() string {
@@ -2348,6 +2685,15 @@ func (x *CommandResult) GetProxyEnsure() *ProxyEnsureResult {
 	return nil
 }
 
+func (x *CommandResult) GetProxyCertificates() *ProxyCertificatesResult {
+	if x != nil {
+		if x, ok := x.Result.(*CommandResult_ProxyCertificates); ok {
+			return x.ProxyCertificates
+		}
+	}
+	return nil
+}
+
 func (x *CommandResult) GetDiscovery() *DiscoveryReport {
 	if x != nil {
 		if x, ok := x.Result.(*CommandResult_Discovery); ok {
@@ -2486,6 +2832,10 @@ type CommandResult_ProxyEnsure struct {
 	ProxyEnsure *ProxyEnsureResult `protobuf:"bytes,90,opt,name=proxy_ensure,json=proxyEnsure,proto3,oneof"`
 }
 
+type CommandResult_ProxyCertificates struct {
+	ProxyCertificates *ProxyCertificatesResult `protobuf:"bytes,91,opt,name=proxy_certificates,json=proxyCertificates,proto3,oneof"`
+}
+
 type CommandResult_Discovery struct {
 	Discovery *DiscoveryReport `protobuf:"bytes,100,opt,name=discovery,proto3,oneof"`
 }
@@ -2550,6 +2900,8 @@ func (*CommandResult_HealthProbe) isCommandResult_Result() {}
 
 func (*CommandResult_ProxyEnsure) isCommandResult_Result() {}
 
+func (*CommandResult_ProxyCertificates) isCommandResult_Result() {}
+
 func (*CommandResult_Discovery) isCommandResult_Result() {}
 
 func (*CommandResult_AgentSelfUpdate) isCommandResult_Result() {}
@@ -2566,7 +2918,7 @@ var File_aethera_agent_v1_commands_proto protoreflect.FileDescriptor
 
 const file_aethera_agent_v1_commands_proto_rawDesc = "" +
 	"\n" +
-	"\x1faethera/agent/v1/commands.proto\x12\x10aethera.agent.v1\x1a\x1daethera/agent/v1/backup.proto\x1a\x1caethera/agent/v1/build.proto\x1a\x1daethera/agent/v1/common.proto\x1a aethera/agent/v1/discovery.proto\x1a\x1daethera/agent/v1/docker.proto\x1a\x1baethera/agent/v1/mesh.proto\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xc3\x19\n" +
+	"\x1faethera/agent/v1/commands.proto\x12\x10aethera.agent.v1\x1a\x1daethera/agent/v1/backup.proto\x1a\x1caethera/agent/v1/build.proto\x1a\x1daethera/agent/v1/common.proto\x1a aethera/agent/v1/discovery.proto\x1a\x1daethera/agent/v1/docker.proto\x1a\x1baethera/agent/v1/mesh.proto\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x99\x1a\n" +
 	"\aCommand\x12\x1d\n" +
 	"\n" +
 	"command_id\x18\x01 \x01(\tR\tcommandId\x12'\n" +
@@ -2613,7 +2965,8 @@ const file_aethera_agent_v1_commands_proto_rawDesc = "" +
 	"\x10log_stream_start\x18F \x01(\v2 .aethera.agent.v1.LogStreamStartH\x00R\x0elogStreamStart\x12I\n" +
 	"\x0flog_stream_stop\x18G \x01(\v2\x1f.aethera.agent.v1.LogStreamStopH\x00R\rlogStreamStop\x12B\n" +
 	"\fhealth_probe\x18P \x01(\v2\x1d.aethera.agent.v1.HealthProbeH\x00R\vhealthProbe\x12B\n" +
-	"\fproxy_ensure\x18Z \x01(\v2\x1d.aethera.agent.v1.ProxyEnsureH\x00R\vproxyEnsure\x12Q\n" +
+	"\fproxy_ensure\x18Z \x01(\v2\x1d.aethera.agent.v1.ProxyEnsureH\x00R\vproxyEnsure\x12T\n" +
+	"\x12proxy_certificates\x18[ \x01(\v2#.aethera.agent.v1.ProxyCertificatesH\x00R\x11proxyCertificates\x12Q\n" +
 	"\x11discovery_refresh\x18d \x01(\v2\".aethera.agent.v1.DiscoveryRefreshH\x00R\x10discoveryRefresh\x12B\n" +
 	"\fsystem_prune\x18e \x01(\v2\x1d.aethera.agent.v1.SystemPruneH\x00R\vsystemPrune\x12O\n" +
 	"\x11agent_self_update\x18f \x01(\v2!.aethera.agent.v1.AgentSelfUpdateH\x00R\x0fagentSelfUpdate\x12H\n" +
@@ -2676,7 +3029,7 @@ const file_aethera_agent_v1_commands_proto_rawDesc = "" +
 	"\alatency\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\alatency\x12\x16\n" +
 	"\x06detail\x18\x05 \x01(\tR\x06detail\x129\n" +
 	"\n" +
-	"checked_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tcheckedAt\"\x8a\x02\n" +
+	"checked_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tcheckedAt\"\x83\x03\n" +
 	"\vProxyEnsure\x12\x1a\n" +
 	"\bprovider\x18\x01 \x01(\tR\bprovider\x12\x14\n" +
 	"\x05image\x18\x02 \x01(\tR\x05image\x12\x18\n" +
@@ -2685,14 +3038,36 @@ const file_aethera_agent_v1_commands_proto_rawDesc = "" +
 	"\x03env\x18\x05 \x03(\v2\x18.aethera.agent.v1.EnvVarR\x03env\x12\x18\n" +
 	"\anetwork\x18\x06 \x01(\tR\anetwork\x12*\n" +
 	"\x11restart_on_change\x18\a \x01(\bR\x0frestartOnChange\x12%\n" +
-	"\x0edynamic_config\x18\b \x01(\fR\rdynamicConfig\"\xc5\x01\n" +
+	"\x0edynamic_config\x18\b \x01(\fR\rdynamicConfig\x12\x1b\n" +
+	"\thttp_port\x18\t \x01(\rR\bhttpPort\x12\x1d\n" +
+	"\n" +
+	"https_port\x18\n" +
+	" \x01(\rR\thttpsPort\x12;\n" +
+	"\btakeover\x18\v \x01(\v2\x1f.aethera.agent.v1.ProxyTakeoverR\btakeover\"{\n" +
+	"\rProxyTakeover\x12\x1a\n" +
+	"\bplatform\x18\x01 \x01(\tR\bplatform\x12\x1b\n" +
+	"\tgive_back\x18\x02 \x01(\bR\bgiveBack\x121\n" +
+	"\x05sites\x18\x03 \x03(\v2\x1b.aethera.agent.v1.ProxySiteR\x05sites\"I\n" +
+	"\tProxySite\x12\x12\n" +
+	"\x04host\x18\x01 \x01(\tR\x04host\x12\x12\n" +
+	"\x04path\x18\x02 \x01(\tR\x04path\x12\x14\n" +
+	"\x05https\x18\x03 \x01(\bR\x05https\"/\n" +
+	"\x11ProxyCertificates\x12\x1a\n" +
+	"\bplatform\x18\x01 \x01(\tR\bplatform\"a\n" +
+	"\x17ProxyCertificatesResult\x12F\n" +
+	"\fcertificates\x18\x01 \x03(\v2\".aethera.agent.v1.ProxyCertificateR\fcertificates\"y\n" +
+	"\x10ProxyCertificate\x12\x14\n" +
+	"\x05names\x18\x01 \x03(\tR\x05names\x12\x16\n" +
+	"\x06issuer\x18\x02 \x01(\tR\x06issuer\x127\n" +
+	"\tnot_after\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\bnotAfter\"\xfa\x01\n" +
 	"\x11ProxyEnsureResult\x12\x1a\n" +
 	"\bprovider\x18\x01 \x01(\tR\bprovider\x12!\n" +
 	"\fcontainer_id\x18\x02 \x01(\tR\vcontainerId\x12\x18\n" +
 	"\aversion\x18\x03 \x01(\tR\aversion\x12\x18\n" +
 	"\arunning\x18\x04 \x01(\bR\arunning\x12\x18\n" +
 	"\achanged\x18\x05 \x01(\bR\achanged\x12#\n" +
-	"\rconfig_sha256\x18\x06 \x01(\tR\fconfigSha256\"\x12\n" +
+	"\rconfig_sha256\x18\x06 \x01(\tR\fconfigSha256\x123\n" +
+	"\x15certificates_imported\x18\a \x03(\tR\x14certificatesImported\"\x12\n" +
 	"\x10DiscoveryRefresh\"\xc9\x02\n" +
 	"\vSystemPrune\x12-\n" +
 	"\x12stopped_containers\x18\x01 \x01(\bR\x11stoppedContainers\x12'\n" +
@@ -2718,7 +3093,7 @@ const file_aethera_agent_v1_commands_proto_rawDesc = "" +
 	"\n" +
 	"restarting\x18\x03 \x01(\bR\n" +
 	"restarting\"\r\n" +
-	"\vEmptyResult\"\xf1\x11\n" +
+	"\vEmptyResult\"\xcd\x12\n" +
 	"\rCommandResult\x12\x1d\n" +
 	"\n" +
 	"command_id\x18\x01 \x01(\tR\tcommandId\x127\n" +
@@ -2754,7 +3129,8 @@ const file_aethera_agent_v1_commands_proto_rawDesc = "" +
 	"\fbuild_detect\x18= \x01(\v2#.aethera.agent.v1.BuildDetectResultH\x00R\vbuildDetect\x12R\n" +
 	"\x10log_stream_start\x18F \x01(\v2&.aethera.agent.v1.LogStreamStartResultH\x00R\x0elogStreamStart\x12H\n" +
 	"\fhealth_probe\x18P \x01(\v2#.aethera.agent.v1.HealthProbeResultH\x00R\vhealthProbe\x12H\n" +
-	"\fproxy_ensure\x18Z \x01(\v2#.aethera.agent.v1.ProxyEnsureResultH\x00R\vproxyEnsure\x12A\n" +
+	"\fproxy_ensure\x18Z \x01(\v2#.aethera.agent.v1.ProxyEnsureResultH\x00R\vproxyEnsure\x12Z\n" +
+	"\x12proxy_certificates\x18[ \x01(\v2).aethera.agent.v1.ProxyCertificatesResultH\x00R\x11proxyCertificates\x12A\n" +
 	"\tdiscovery\x18d \x01(\v2!.aethera.agent.v1.DiscoveryReportH\x00R\tdiscovery\x12U\n" +
 	"\x11agent_self_update\x18f \x01(\v2'.aethera.agent.v1.AgentSelfUpdateResultH\x00R\x0fagentSelfUpdate\x12N\n" +
 	"\x0econtainer_exec\x18n \x01(\v2%.aethera.agent.v1.ContainerExecResultH\x00R\rcontainerExec\x12B\n" +
@@ -2784,181 +3160,192 @@ func file_aethera_agent_v1_commands_proto_rawDescGZIP() []byte {
 }
 
 var file_aethera_agent_v1_commands_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_aethera_agent_v1_commands_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
+var file_aethera_agent_v1_commands_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
 var file_aethera_agent_v1_commands_proto_goTypes = []any{
-	(CommandStatus)(0),             // 0: aethera.agent.v1.CommandStatus
-	(*Command)(nil),                // 1: aethera.agent.v1.Command
-	(*LogStreamStart)(nil),         // 2: aethera.agent.v1.LogStreamStart
-	(*LogStreamStop)(nil),          // 3: aethera.agent.v1.LogStreamStop
-	(*LogStreamStartResult)(nil),   // 4: aethera.agent.v1.LogStreamStartResult
-	(*HttpProbe)(nil),              // 5: aethera.agent.v1.HttpProbe
-	(*TcpProbe)(nil),               // 6: aethera.agent.v1.TcpProbe
-	(*ContainerHealthProbe)(nil),   // 7: aethera.agent.v1.ContainerHealthProbe
-	(*HealthProbe)(nil),            // 8: aethera.agent.v1.HealthProbe
-	(*HealthProbeResult)(nil),      // 9: aethera.agent.v1.HealthProbeResult
-	(*ProxyEnsure)(nil),            // 10: aethera.agent.v1.ProxyEnsure
-	(*ProxyEnsureResult)(nil),      // 11: aethera.agent.v1.ProxyEnsureResult
-	(*DiscoveryRefresh)(nil),       // 12: aethera.agent.v1.DiscoveryRefresh
-	(*SystemPrune)(nil),            // 13: aethera.agent.v1.SystemPrune
-	(*AgentSelfUpdate)(nil),        // 14: aethera.agent.v1.AgentSelfUpdate
-	(*AgentSelfUpdateResult)(nil),  // 15: aethera.agent.v1.AgentSelfUpdateResult
-	(*EmptyResult)(nil),            // 16: aethera.agent.v1.EmptyResult
-	(*CommandResult)(nil),          // 17: aethera.agent.v1.CommandResult
-	nil,                            // 18: aethera.agent.v1.HttpProbe.HeadersEntry
-	(*timestamppb.Timestamp)(nil),  // 19: google.protobuf.Timestamp
-	(*ContainerCreate)(nil),        // 20: aethera.agent.v1.ContainerCreate
-	(*ContainerStart)(nil),         // 21: aethera.agent.v1.ContainerStart
-	(*ContainerStop)(nil),          // 22: aethera.agent.v1.ContainerStop
-	(*ContainerRestart)(nil),       // 23: aethera.agent.v1.ContainerRestart
-	(*ContainerRemove)(nil),        // 24: aethera.agent.v1.ContainerRemove
-	(*ContainerInspect)(nil),       // 25: aethera.agent.v1.ContainerInspect
-	(*ContainerList)(nil),          // 26: aethera.agent.v1.ContainerList
-	(*ImagePull)(nil),              // 27: aethera.agent.v1.ImagePull
-	(*ImageList)(nil),              // 28: aethera.agent.v1.ImageList
-	(*ImageRemove)(nil),            // 29: aethera.agent.v1.ImageRemove
-	(*ImagePrune)(nil),             // 30: aethera.agent.v1.ImagePrune
-	(*ImageInspect)(nil),           // 31: aethera.agent.v1.ImageInspect
-	(*VolumeCreate)(nil),           // 32: aethera.agent.v1.VolumeCreate
-	(*VolumeList)(nil),             // 33: aethera.agent.v1.VolumeList
-	(*VolumeRemove)(nil),           // 34: aethera.agent.v1.VolumeRemove
-	(*VolumePrune)(nil),            // 35: aethera.agent.v1.VolumePrune
-	(*NetworkCreate)(nil),          // 36: aethera.agent.v1.NetworkCreate
-	(*NetworkList)(nil),            // 37: aethera.agent.v1.NetworkList
-	(*NetworkRemove)(nil),          // 38: aethera.agent.v1.NetworkRemove
-	(*NetworkConnect)(nil),         // 39: aethera.agent.v1.NetworkConnect
-	(*NetworkDisconnect)(nil),      // 40: aethera.agent.v1.NetworkDisconnect
-	(*NetworkPrune)(nil),           // 41: aethera.agent.v1.NetworkPrune
-	(*ComposeUp)(nil),              // 42: aethera.agent.v1.ComposeUp
-	(*ComposeDown)(nil),            // 43: aethera.agent.v1.ComposeDown
-	(*ComposePs)(nil),              // 44: aethera.agent.v1.ComposePs
-	(*ComposePull)(nil),            // 45: aethera.agent.v1.ComposePull
-	(*ComposeInspect)(nil),         // 46: aethera.agent.v1.ComposeInspect
-	(*BuildRequest)(nil),           // 47: aethera.agent.v1.BuildRequest
-	(*BuildDetect)(nil),            // 48: aethera.agent.v1.BuildDetect
-	(*ContainerExec)(nil),          // 49: aethera.agent.v1.ContainerExec
-	(*BackupRun)(nil),              // 50: aethera.agent.v1.BackupRun
-	(*BackupRestore)(nil),          // 51: aethera.agent.v1.BackupRestore
-	(*BackupDelete)(nil),           // 52: aethera.agent.v1.BackupDelete
-	(*MeshApply)(nil),              // 53: aethera.agent.v1.MeshApply
-	(*MeshStatus)(nil),             // 54: aethera.agent.v1.MeshStatus
-	(*MeshRemove)(nil),             // 55: aethera.agent.v1.MeshRemove
-	(*durationpb.Duration)(nil),    // 56: google.protobuf.Duration
-	(*EnvVar)(nil),                 // 57: aethera.agent.v1.EnvVar
-	(ErrorCode)(0),                 // 58: aethera.agent.v1.ErrorCode
-	(*ContainerCreateResult)(nil),  // 59: aethera.agent.v1.ContainerCreateResult
-	(*ContainerStateResult)(nil),   // 60: aethera.agent.v1.ContainerStateResult
-	(*ContainerInspectResult)(nil), // 61: aethera.agent.v1.ContainerInspectResult
-	(*ContainerListResult)(nil),    // 62: aethera.agent.v1.ContainerListResult
-	(*ImagePullResult)(nil),        // 63: aethera.agent.v1.ImagePullResult
-	(*ImageListResult)(nil),        // 64: aethera.agent.v1.ImageListResult
-	(*ImageInspectResult)(nil),     // 65: aethera.agent.v1.ImageInspectResult
-	(*PruneResult)(nil),            // 66: aethera.agent.v1.PruneResult
-	(*VolumeCreateResult)(nil),     // 67: aethera.agent.v1.VolumeCreateResult
-	(*VolumeListResult)(nil),       // 68: aethera.agent.v1.VolumeListResult
-	(*NetworkCreateResult)(nil),    // 69: aethera.agent.v1.NetworkCreateResult
-	(*NetworkListResult)(nil),      // 70: aethera.agent.v1.NetworkListResult
-	(*ComposeResult)(nil),          // 71: aethera.agent.v1.ComposeResult
-	(*ComposeInspectResult)(nil),   // 72: aethera.agent.v1.ComposeInspectResult
-	(*BuildResult)(nil),            // 73: aethera.agent.v1.BuildResult
-	(*BuildDetectResult)(nil),      // 74: aethera.agent.v1.BuildDetectResult
-	(*DiscoveryReport)(nil),        // 75: aethera.agent.v1.DiscoveryReport
-	(*ContainerExecResult)(nil),    // 76: aethera.agent.v1.ContainerExecResult
-	(*BackupRunResult)(nil),        // 77: aethera.agent.v1.BackupRunResult
-	(*BackupRestoreResult)(nil),    // 78: aethera.agent.v1.BackupRestoreResult
-	(*MeshState)(nil),              // 79: aethera.agent.v1.MeshState
+	(CommandStatus)(0),              // 0: aethera.agent.v1.CommandStatus
+	(*Command)(nil),                 // 1: aethera.agent.v1.Command
+	(*LogStreamStart)(nil),          // 2: aethera.agent.v1.LogStreamStart
+	(*LogStreamStop)(nil),           // 3: aethera.agent.v1.LogStreamStop
+	(*LogStreamStartResult)(nil),    // 4: aethera.agent.v1.LogStreamStartResult
+	(*HttpProbe)(nil),               // 5: aethera.agent.v1.HttpProbe
+	(*TcpProbe)(nil),                // 6: aethera.agent.v1.TcpProbe
+	(*ContainerHealthProbe)(nil),    // 7: aethera.agent.v1.ContainerHealthProbe
+	(*HealthProbe)(nil),             // 8: aethera.agent.v1.HealthProbe
+	(*HealthProbeResult)(nil),       // 9: aethera.agent.v1.HealthProbeResult
+	(*ProxyEnsure)(nil),             // 10: aethera.agent.v1.ProxyEnsure
+	(*ProxyTakeover)(nil),           // 11: aethera.agent.v1.ProxyTakeover
+	(*ProxySite)(nil),               // 12: aethera.agent.v1.ProxySite
+	(*ProxyCertificates)(nil),       // 13: aethera.agent.v1.ProxyCertificates
+	(*ProxyCertificatesResult)(nil), // 14: aethera.agent.v1.ProxyCertificatesResult
+	(*ProxyCertificate)(nil),        // 15: aethera.agent.v1.ProxyCertificate
+	(*ProxyEnsureResult)(nil),       // 16: aethera.agent.v1.ProxyEnsureResult
+	(*DiscoveryRefresh)(nil),        // 17: aethera.agent.v1.DiscoveryRefresh
+	(*SystemPrune)(nil),             // 18: aethera.agent.v1.SystemPrune
+	(*AgentSelfUpdate)(nil),         // 19: aethera.agent.v1.AgentSelfUpdate
+	(*AgentSelfUpdateResult)(nil),   // 20: aethera.agent.v1.AgentSelfUpdateResult
+	(*EmptyResult)(nil),             // 21: aethera.agent.v1.EmptyResult
+	(*CommandResult)(nil),           // 22: aethera.agent.v1.CommandResult
+	nil,                             // 23: aethera.agent.v1.HttpProbe.HeadersEntry
+	(*timestamppb.Timestamp)(nil),   // 24: google.protobuf.Timestamp
+	(*ContainerCreate)(nil),         // 25: aethera.agent.v1.ContainerCreate
+	(*ContainerStart)(nil),          // 26: aethera.agent.v1.ContainerStart
+	(*ContainerStop)(nil),           // 27: aethera.agent.v1.ContainerStop
+	(*ContainerRestart)(nil),        // 28: aethera.agent.v1.ContainerRestart
+	(*ContainerRemove)(nil),         // 29: aethera.agent.v1.ContainerRemove
+	(*ContainerInspect)(nil),        // 30: aethera.agent.v1.ContainerInspect
+	(*ContainerList)(nil),           // 31: aethera.agent.v1.ContainerList
+	(*ImagePull)(nil),               // 32: aethera.agent.v1.ImagePull
+	(*ImageList)(nil),               // 33: aethera.agent.v1.ImageList
+	(*ImageRemove)(nil),             // 34: aethera.agent.v1.ImageRemove
+	(*ImagePrune)(nil),              // 35: aethera.agent.v1.ImagePrune
+	(*ImageInspect)(nil),            // 36: aethera.agent.v1.ImageInspect
+	(*VolumeCreate)(nil),            // 37: aethera.agent.v1.VolumeCreate
+	(*VolumeList)(nil),              // 38: aethera.agent.v1.VolumeList
+	(*VolumeRemove)(nil),            // 39: aethera.agent.v1.VolumeRemove
+	(*VolumePrune)(nil),             // 40: aethera.agent.v1.VolumePrune
+	(*NetworkCreate)(nil),           // 41: aethera.agent.v1.NetworkCreate
+	(*NetworkList)(nil),             // 42: aethera.agent.v1.NetworkList
+	(*NetworkRemove)(nil),           // 43: aethera.agent.v1.NetworkRemove
+	(*NetworkConnect)(nil),          // 44: aethera.agent.v1.NetworkConnect
+	(*NetworkDisconnect)(nil),       // 45: aethera.agent.v1.NetworkDisconnect
+	(*NetworkPrune)(nil),            // 46: aethera.agent.v1.NetworkPrune
+	(*ComposeUp)(nil),               // 47: aethera.agent.v1.ComposeUp
+	(*ComposeDown)(nil),             // 48: aethera.agent.v1.ComposeDown
+	(*ComposePs)(nil),               // 49: aethera.agent.v1.ComposePs
+	(*ComposePull)(nil),             // 50: aethera.agent.v1.ComposePull
+	(*ComposeInspect)(nil),          // 51: aethera.agent.v1.ComposeInspect
+	(*BuildRequest)(nil),            // 52: aethera.agent.v1.BuildRequest
+	(*BuildDetect)(nil),             // 53: aethera.agent.v1.BuildDetect
+	(*ContainerExec)(nil),           // 54: aethera.agent.v1.ContainerExec
+	(*BackupRun)(nil),               // 55: aethera.agent.v1.BackupRun
+	(*BackupRestore)(nil),           // 56: aethera.agent.v1.BackupRestore
+	(*BackupDelete)(nil),            // 57: aethera.agent.v1.BackupDelete
+	(*MeshApply)(nil),               // 58: aethera.agent.v1.MeshApply
+	(*MeshStatus)(nil),              // 59: aethera.agent.v1.MeshStatus
+	(*MeshRemove)(nil),              // 60: aethera.agent.v1.MeshRemove
+	(*durationpb.Duration)(nil),     // 61: google.protobuf.Duration
+	(*EnvVar)(nil),                  // 62: aethera.agent.v1.EnvVar
+	(ErrorCode)(0),                  // 63: aethera.agent.v1.ErrorCode
+	(*ContainerCreateResult)(nil),   // 64: aethera.agent.v1.ContainerCreateResult
+	(*ContainerStateResult)(nil),    // 65: aethera.agent.v1.ContainerStateResult
+	(*ContainerInspectResult)(nil),  // 66: aethera.agent.v1.ContainerInspectResult
+	(*ContainerListResult)(nil),     // 67: aethera.agent.v1.ContainerListResult
+	(*ImagePullResult)(nil),         // 68: aethera.agent.v1.ImagePullResult
+	(*ImageListResult)(nil),         // 69: aethera.agent.v1.ImageListResult
+	(*ImageInspectResult)(nil),      // 70: aethera.agent.v1.ImageInspectResult
+	(*PruneResult)(nil),             // 71: aethera.agent.v1.PruneResult
+	(*VolumeCreateResult)(nil),      // 72: aethera.agent.v1.VolumeCreateResult
+	(*VolumeListResult)(nil),        // 73: aethera.agent.v1.VolumeListResult
+	(*NetworkCreateResult)(nil),     // 74: aethera.agent.v1.NetworkCreateResult
+	(*NetworkListResult)(nil),       // 75: aethera.agent.v1.NetworkListResult
+	(*ComposeResult)(nil),           // 76: aethera.agent.v1.ComposeResult
+	(*ComposeInspectResult)(nil),    // 77: aethera.agent.v1.ComposeInspectResult
+	(*BuildResult)(nil),             // 78: aethera.agent.v1.BuildResult
+	(*BuildDetectResult)(nil),       // 79: aethera.agent.v1.BuildDetectResult
+	(*DiscoveryReport)(nil),         // 80: aethera.agent.v1.DiscoveryReport
+	(*ContainerExecResult)(nil),     // 81: aethera.agent.v1.ContainerExecResult
+	(*BackupRunResult)(nil),         // 82: aethera.agent.v1.BackupRunResult
+	(*BackupRestoreResult)(nil),     // 83: aethera.agent.v1.BackupRestoreResult
+	(*MeshState)(nil),               // 84: aethera.agent.v1.MeshState
 }
 var file_aethera_agent_v1_commands_proto_depIdxs = []int32{
-	19, // 0: aethera.agent.v1.Command.deadline:type_name -> google.protobuf.Timestamp
-	20, // 1: aethera.agent.v1.Command.container_create:type_name -> aethera.agent.v1.ContainerCreate
-	21, // 2: aethera.agent.v1.Command.container_start:type_name -> aethera.agent.v1.ContainerStart
-	22, // 3: aethera.agent.v1.Command.container_stop:type_name -> aethera.agent.v1.ContainerStop
-	23, // 4: aethera.agent.v1.Command.container_restart:type_name -> aethera.agent.v1.ContainerRestart
-	24, // 5: aethera.agent.v1.Command.container_remove:type_name -> aethera.agent.v1.ContainerRemove
-	25, // 6: aethera.agent.v1.Command.container_inspect:type_name -> aethera.agent.v1.ContainerInspect
-	26, // 7: aethera.agent.v1.Command.container_list:type_name -> aethera.agent.v1.ContainerList
-	27, // 8: aethera.agent.v1.Command.image_pull:type_name -> aethera.agent.v1.ImagePull
-	28, // 9: aethera.agent.v1.Command.image_list:type_name -> aethera.agent.v1.ImageList
-	29, // 10: aethera.agent.v1.Command.image_remove:type_name -> aethera.agent.v1.ImageRemove
-	30, // 11: aethera.agent.v1.Command.image_prune:type_name -> aethera.agent.v1.ImagePrune
-	31, // 12: aethera.agent.v1.Command.image_inspect:type_name -> aethera.agent.v1.ImageInspect
-	32, // 13: aethera.agent.v1.Command.volume_create:type_name -> aethera.agent.v1.VolumeCreate
-	33, // 14: aethera.agent.v1.Command.volume_list:type_name -> aethera.agent.v1.VolumeList
-	34, // 15: aethera.agent.v1.Command.volume_remove:type_name -> aethera.agent.v1.VolumeRemove
-	35, // 16: aethera.agent.v1.Command.volume_prune:type_name -> aethera.agent.v1.VolumePrune
-	36, // 17: aethera.agent.v1.Command.network_create:type_name -> aethera.agent.v1.NetworkCreate
-	37, // 18: aethera.agent.v1.Command.network_list:type_name -> aethera.agent.v1.NetworkList
-	38, // 19: aethera.agent.v1.Command.network_remove:type_name -> aethera.agent.v1.NetworkRemove
-	39, // 20: aethera.agent.v1.Command.network_connect:type_name -> aethera.agent.v1.NetworkConnect
-	40, // 21: aethera.agent.v1.Command.network_disconnect:type_name -> aethera.agent.v1.NetworkDisconnect
-	41, // 22: aethera.agent.v1.Command.network_prune:type_name -> aethera.agent.v1.NetworkPrune
-	42, // 23: aethera.agent.v1.Command.compose_up:type_name -> aethera.agent.v1.ComposeUp
-	43, // 24: aethera.agent.v1.Command.compose_down:type_name -> aethera.agent.v1.ComposeDown
-	44, // 25: aethera.agent.v1.Command.compose_ps:type_name -> aethera.agent.v1.ComposePs
-	45, // 26: aethera.agent.v1.Command.compose_pull:type_name -> aethera.agent.v1.ComposePull
-	46, // 27: aethera.agent.v1.Command.compose_inspect:type_name -> aethera.agent.v1.ComposeInspect
-	47, // 28: aethera.agent.v1.Command.build:type_name -> aethera.agent.v1.BuildRequest
-	48, // 29: aethera.agent.v1.Command.build_detect:type_name -> aethera.agent.v1.BuildDetect
+	24, // 0: aethera.agent.v1.Command.deadline:type_name -> google.protobuf.Timestamp
+	25, // 1: aethera.agent.v1.Command.container_create:type_name -> aethera.agent.v1.ContainerCreate
+	26, // 2: aethera.agent.v1.Command.container_start:type_name -> aethera.agent.v1.ContainerStart
+	27, // 3: aethera.agent.v1.Command.container_stop:type_name -> aethera.agent.v1.ContainerStop
+	28, // 4: aethera.agent.v1.Command.container_restart:type_name -> aethera.agent.v1.ContainerRestart
+	29, // 5: aethera.agent.v1.Command.container_remove:type_name -> aethera.agent.v1.ContainerRemove
+	30, // 6: aethera.agent.v1.Command.container_inspect:type_name -> aethera.agent.v1.ContainerInspect
+	31, // 7: aethera.agent.v1.Command.container_list:type_name -> aethera.agent.v1.ContainerList
+	32, // 8: aethera.agent.v1.Command.image_pull:type_name -> aethera.agent.v1.ImagePull
+	33, // 9: aethera.agent.v1.Command.image_list:type_name -> aethera.agent.v1.ImageList
+	34, // 10: aethera.agent.v1.Command.image_remove:type_name -> aethera.agent.v1.ImageRemove
+	35, // 11: aethera.agent.v1.Command.image_prune:type_name -> aethera.agent.v1.ImagePrune
+	36, // 12: aethera.agent.v1.Command.image_inspect:type_name -> aethera.agent.v1.ImageInspect
+	37, // 13: aethera.agent.v1.Command.volume_create:type_name -> aethera.agent.v1.VolumeCreate
+	38, // 14: aethera.agent.v1.Command.volume_list:type_name -> aethera.agent.v1.VolumeList
+	39, // 15: aethera.agent.v1.Command.volume_remove:type_name -> aethera.agent.v1.VolumeRemove
+	40, // 16: aethera.agent.v1.Command.volume_prune:type_name -> aethera.agent.v1.VolumePrune
+	41, // 17: aethera.agent.v1.Command.network_create:type_name -> aethera.agent.v1.NetworkCreate
+	42, // 18: aethera.agent.v1.Command.network_list:type_name -> aethera.agent.v1.NetworkList
+	43, // 19: aethera.agent.v1.Command.network_remove:type_name -> aethera.agent.v1.NetworkRemove
+	44, // 20: aethera.agent.v1.Command.network_connect:type_name -> aethera.agent.v1.NetworkConnect
+	45, // 21: aethera.agent.v1.Command.network_disconnect:type_name -> aethera.agent.v1.NetworkDisconnect
+	46, // 22: aethera.agent.v1.Command.network_prune:type_name -> aethera.agent.v1.NetworkPrune
+	47, // 23: aethera.agent.v1.Command.compose_up:type_name -> aethera.agent.v1.ComposeUp
+	48, // 24: aethera.agent.v1.Command.compose_down:type_name -> aethera.agent.v1.ComposeDown
+	49, // 25: aethera.agent.v1.Command.compose_ps:type_name -> aethera.agent.v1.ComposePs
+	50, // 26: aethera.agent.v1.Command.compose_pull:type_name -> aethera.agent.v1.ComposePull
+	51, // 27: aethera.agent.v1.Command.compose_inspect:type_name -> aethera.agent.v1.ComposeInspect
+	52, // 28: aethera.agent.v1.Command.build:type_name -> aethera.agent.v1.BuildRequest
+	53, // 29: aethera.agent.v1.Command.build_detect:type_name -> aethera.agent.v1.BuildDetect
 	2,  // 30: aethera.agent.v1.Command.log_stream_start:type_name -> aethera.agent.v1.LogStreamStart
 	3,  // 31: aethera.agent.v1.Command.log_stream_stop:type_name -> aethera.agent.v1.LogStreamStop
 	8,  // 32: aethera.agent.v1.Command.health_probe:type_name -> aethera.agent.v1.HealthProbe
 	10, // 33: aethera.agent.v1.Command.proxy_ensure:type_name -> aethera.agent.v1.ProxyEnsure
-	12, // 34: aethera.agent.v1.Command.discovery_refresh:type_name -> aethera.agent.v1.DiscoveryRefresh
-	13, // 35: aethera.agent.v1.Command.system_prune:type_name -> aethera.agent.v1.SystemPrune
-	14, // 36: aethera.agent.v1.Command.agent_self_update:type_name -> aethera.agent.v1.AgentSelfUpdate
-	49, // 37: aethera.agent.v1.Command.container_exec:type_name -> aethera.agent.v1.ContainerExec
-	50, // 38: aethera.agent.v1.Command.backup_run:type_name -> aethera.agent.v1.BackupRun
-	51, // 39: aethera.agent.v1.Command.backup_restore:type_name -> aethera.agent.v1.BackupRestore
-	52, // 40: aethera.agent.v1.Command.backup_delete:type_name -> aethera.agent.v1.BackupDelete
-	53, // 41: aethera.agent.v1.Command.mesh_apply:type_name -> aethera.agent.v1.MeshApply
-	54, // 42: aethera.agent.v1.Command.mesh_status:type_name -> aethera.agent.v1.MeshStatus
-	55, // 43: aethera.agent.v1.Command.mesh_remove:type_name -> aethera.agent.v1.MeshRemove
-	19, // 44: aethera.agent.v1.LogStreamStart.since:type_name -> google.protobuf.Timestamp
-	18, // 45: aethera.agent.v1.HttpProbe.headers:type_name -> aethera.agent.v1.HttpProbe.HeadersEntry
-	5,  // 46: aethera.agent.v1.HealthProbe.http:type_name -> aethera.agent.v1.HttpProbe
-	6,  // 47: aethera.agent.v1.HealthProbe.tcp:type_name -> aethera.agent.v1.TcpProbe
-	7,  // 48: aethera.agent.v1.HealthProbe.container:type_name -> aethera.agent.v1.ContainerHealthProbe
-	56, // 49: aethera.agent.v1.HealthProbe.timeout:type_name -> google.protobuf.Duration
-	56, // 50: aethera.agent.v1.HealthProbe.interval:type_name -> google.protobuf.Duration
-	56, // 51: aethera.agent.v1.HealthProbe.start_period:type_name -> google.protobuf.Duration
-	56, // 52: aethera.agent.v1.HealthProbeResult.latency:type_name -> google.protobuf.Duration
-	19, // 53: aethera.agent.v1.HealthProbeResult.checked_at:type_name -> google.protobuf.Timestamp
-	57, // 54: aethera.agent.v1.ProxyEnsure.env:type_name -> aethera.agent.v1.EnvVar
-	56, // 55: aethera.agent.v1.SystemPrune.older_than:type_name -> google.protobuf.Duration
-	0,  // 56: aethera.agent.v1.CommandResult.status:type_name -> aethera.agent.v1.CommandStatus
-	58, // 57: aethera.agent.v1.CommandResult.error_code:type_name -> aethera.agent.v1.ErrorCode
-	19, // 58: aethera.agent.v1.CommandResult.started_at:type_name -> google.protobuf.Timestamp
-	19, // 59: aethera.agent.v1.CommandResult.finished_at:type_name -> google.protobuf.Timestamp
-	16, // 60: aethera.agent.v1.CommandResult.empty:type_name -> aethera.agent.v1.EmptyResult
-	59, // 61: aethera.agent.v1.CommandResult.container_create:type_name -> aethera.agent.v1.ContainerCreateResult
-	60, // 62: aethera.agent.v1.CommandResult.container_state:type_name -> aethera.agent.v1.ContainerStateResult
-	61, // 63: aethera.agent.v1.CommandResult.container_inspect:type_name -> aethera.agent.v1.ContainerInspectResult
-	62, // 64: aethera.agent.v1.CommandResult.container_list:type_name -> aethera.agent.v1.ContainerListResult
-	63, // 65: aethera.agent.v1.CommandResult.image_pull:type_name -> aethera.agent.v1.ImagePullResult
-	64, // 66: aethera.agent.v1.CommandResult.image_list:type_name -> aethera.agent.v1.ImageListResult
-	65, // 67: aethera.agent.v1.CommandResult.image_inspect:type_name -> aethera.agent.v1.ImageInspectResult
-	66, // 68: aethera.agent.v1.CommandResult.prune:type_name -> aethera.agent.v1.PruneResult
-	67, // 69: aethera.agent.v1.CommandResult.volume_create:type_name -> aethera.agent.v1.VolumeCreateResult
-	68, // 70: aethera.agent.v1.CommandResult.volume_list:type_name -> aethera.agent.v1.VolumeListResult
-	69, // 71: aethera.agent.v1.CommandResult.network_create:type_name -> aethera.agent.v1.NetworkCreateResult
-	70, // 72: aethera.agent.v1.CommandResult.network_list:type_name -> aethera.agent.v1.NetworkListResult
-	71, // 73: aethera.agent.v1.CommandResult.compose:type_name -> aethera.agent.v1.ComposeResult
-	72, // 74: aethera.agent.v1.CommandResult.compose_inspect:type_name -> aethera.agent.v1.ComposeInspectResult
-	73, // 75: aethera.agent.v1.CommandResult.build:type_name -> aethera.agent.v1.BuildResult
-	74, // 76: aethera.agent.v1.CommandResult.build_detect:type_name -> aethera.agent.v1.BuildDetectResult
-	4,  // 77: aethera.agent.v1.CommandResult.log_stream_start:type_name -> aethera.agent.v1.LogStreamStartResult
-	9,  // 78: aethera.agent.v1.CommandResult.health_probe:type_name -> aethera.agent.v1.HealthProbeResult
-	11, // 79: aethera.agent.v1.CommandResult.proxy_ensure:type_name -> aethera.agent.v1.ProxyEnsureResult
-	75, // 80: aethera.agent.v1.CommandResult.discovery:type_name -> aethera.agent.v1.DiscoveryReport
-	15, // 81: aethera.agent.v1.CommandResult.agent_self_update:type_name -> aethera.agent.v1.AgentSelfUpdateResult
-	76, // 82: aethera.agent.v1.CommandResult.container_exec:type_name -> aethera.agent.v1.ContainerExecResult
-	77, // 83: aethera.agent.v1.CommandResult.backup_run:type_name -> aethera.agent.v1.BackupRunResult
-	78, // 84: aethera.agent.v1.CommandResult.backup_restore:type_name -> aethera.agent.v1.BackupRestoreResult
-	79, // 85: aethera.agent.v1.CommandResult.mesh:type_name -> aethera.agent.v1.MeshState
-	86, // [86:86] is the sub-list for method output_type
-	86, // [86:86] is the sub-list for method input_type
-	86, // [86:86] is the sub-list for extension type_name
-	86, // [86:86] is the sub-list for extension extendee
-	0,  // [0:86] is the sub-list for field type_name
+	13, // 34: aethera.agent.v1.Command.proxy_certificates:type_name -> aethera.agent.v1.ProxyCertificates
+	17, // 35: aethera.agent.v1.Command.discovery_refresh:type_name -> aethera.agent.v1.DiscoveryRefresh
+	18, // 36: aethera.agent.v1.Command.system_prune:type_name -> aethera.agent.v1.SystemPrune
+	19, // 37: aethera.agent.v1.Command.agent_self_update:type_name -> aethera.agent.v1.AgentSelfUpdate
+	54, // 38: aethera.agent.v1.Command.container_exec:type_name -> aethera.agent.v1.ContainerExec
+	55, // 39: aethera.agent.v1.Command.backup_run:type_name -> aethera.agent.v1.BackupRun
+	56, // 40: aethera.agent.v1.Command.backup_restore:type_name -> aethera.agent.v1.BackupRestore
+	57, // 41: aethera.agent.v1.Command.backup_delete:type_name -> aethera.agent.v1.BackupDelete
+	58, // 42: aethera.agent.v1.Command.mesh_apply:type_name -> aethera.agent.v1.MeshApply
+	59, // 43: aethera.agent.v1.Command.mesh_status:type_name -> aethera.agent.v1.MeshStatus
+	60, // 44: aethera.agent.v1.Command.mesh_remove:type_name -> aethera.agent.v1.MeshRemove
+	24, // 45: aethera.agent.v1.LogStreamStart.since:type_name -> google.protobuf.Timestamp
+	23, // 46: aethera.agent.v1.HttpProbe.headers:type_name -> aethera.agent.v1.HttpProbe.HeadersEntry
+	5,  // 47: aethera.agent.v1.HealthProbe.http:type_name -> aethera.agent.v1.HttpProbe
+	6,  // 48: aethera.agent.v1.HealthProbe.tcp:type_name -> aethera.agent.v1.TcpProbe
+	7,  // 49: aethera.agent.v1.HealthProbe.container:type_name -> aethera.agent.v1.ContainerHealthProbe
+	61, // 50: aethera.agent.v1.HealthProbe.timeout:type_name -> google.protobuf.Duration
+	61, // 51: aethera.agent.v1.HealthProbe.interval:type_name -> google.protobuf.Duration
+	61, // 52: aethera.agent.v1.HealthProbe.start_period:type_name -> google.protobuf.Duration
+	61, // 53: aethera.agent.v1.HealthProbeResult.latency:type_name -> google.protobuf.Duration
+	24, // 54: aethera.agent.v1.HealthProbeResult.checked_at:type_name -> google.protobuf.Timestamp
+	62, // 55: aethera.agent.v1.ProxyEnsure.env:type_name -> aethera.agent.v1.EnvVar
+	11, // 56: aethera.agent.v1.ProxyEnsure.takeover:type_name -> aethera.agent.v1.ProxyTakeover
+	12, // 57: aethera.agent.v1.ProxyTakeover.sites:type_name -> aethera.agent.v1.ProxySite
+	15, // 58: aethera.agent.v1.ProxyCertificatesResult.certificates:type_name -> aethera.agent.v1.ProxyCertificate
+	24, // 59: aethera.agent.v1.ProxyCertificate.not_after:type_name -> google.protobuf.Timestamp
+	61, // 60: aethera.agent.v1.SystemPrune.older_than:type_name -> google.protobuf.Duration
+	0,  // 61: aethera.agent.v1.CommandResult.status:type_name -> aethera.agent.v1.CommandStatus
+	63, // 62: aethera.agent.v1.CommandResult.error_code:type_name -> aethera.agent.v1.ErrorCode
+	24, // 63: aethera.agent.v1.CommandResult.started_at:type_name -> google.protobuf.Timestamp
+	24, // 64: aethera.agent.v1.CommandResult.finished_at:type_name -> google.protobuf.Timestamp
+	21, // 65: aethera.agent.v1.CommandResult.empty:type_name -> aethera.agent.v1.EmptyResult
+	64, // 66: aethera.agent.v1.CommandResult.container_create:type_name -> aethera.agent.v1.ContainerCreateResult
+	65, // 67: aethera.agent.v1.CommandResult.container_state:type_name -> aethera.agent.v1.ContainerStateResult
+	66, // 68: aethera.agent.v1.CommandResult.container_inspect:type_name -> aethera.agent.v1.ContainerInspectResult
+	67, // 69: aethera.agent.v1.CommandResult.container_list:type_name -> aethera.agent.v1.ContainerListResult
+	68, // 70: aethera.agent.v1.CommandResult.image_pull:type_name -> aethera.agent.v1.ImagePullResult
+	69, // 71: aethera.agent.v1.CommandResult.image_list:type_name -> aethera.agent.v1.ImageListResult
+	70, // 72: aethera.agent.v1.CommandResult.image_inspect:type_name -> aethera.agent.v1.ImageInspectResult
+	71, // 73: aethera.agent.v1.CommandResult.prune:type_name -> aethera.agent.v1.PruneResult
+	72, // 74: aethera.agent.v1.CommandResult.volume_create:type_name -> aethera.agent.v1.VolumeCreateResult
+	73, // 75: aethera.agent.v1.CommandResult.volume_list:type_name -> aethera.agent.v1.VolumeListResult
+	74, // 76: aethera.agent.v1.CommandResult.network_create:type_name -> aethera.agent.v1.NetworkCreateResult
+	75, // 77: aethera.agent.v1.CommandResult.network_list:type_name -> aethera.agent.v1.NetworkListResult
+	76, // 78: aethera.agent.v1.CommandResult.compose:type_name -> aethera.agent.v1.ComposeResult
+	77, // 79: aethera.agent.v1.CommandResult.compose_inspect:type_name -> aethera.agent.v1.ComposeInspectResult
+	78, // 80: aethera.agent.v1.CommandResult.build:type_name -> aethera.agent.v1.BuildResult
+	79, // 81: aethera.agent.v1.CommandResult.build_detect:type_name -> aethera.agent.v1.BuildDetectResult
+	4,  // 82: aethera.agent.v1.CommandResult.log_stream_start:type_name -> aethera.agent.v1.LogStreamStartResult
+	9,  // 83: aethera.agent.v1.CommandResult.health_probe:type_name -> aethera.agent.v1.HealthProbeResult
+	16, // 84: aethera.agent.v1.CommandResult.proxy_ensure:type_name -> aethera.agent.v1.ProxyEnsureResult
+	14, // 85: aethera.agent.v1.CommandResult.proxy_certificates:type_name -> aethera.agent.v1.ProxyCertificatesResult
+	80, // 86: aethera.agent.v1.CommandResult.discovery:type_name -> aethera.agent.v1.DiscoveryReport
+	20, // 87: aethera.agent.v1.CommandResult.agent_self_update:type_name -> aethera.agent.v1.AgentSelfUpdateResult
+	81, // 88: aethera.agent.v1.CommandResult.container_exec:type_name -> aethera.agent.v1.ContainerExecResult
+	82, // 89: aethera.agent.v1.CommandResult.backup_run:type_name -> aethera.agent.v1.BackupRunResult
+	83, // 90: aethera.agent.v1.CommandResult.backup_restore:type_name -> aethera.agent.v1.BackupRestoreResult
+	84, // 91: aethera.agent.v1.CommandResult.mesh:type_name -> aethera.agent.v1.MeshState
+	92, // [92:92] is the sub-list for method output_type
+	92, // [92:92] is the sub-list for method input_type
+	92, // [92:92] is the sub-list for extension type_name
+	92, // [92:92] is the sub-list for extension extendee
+	0,  // [0:92] is the sub-list for field type_name
 }
 
 func init() { file_aethera_agent_v1_commands_proto_init() }
@@ -3006,6 +3393,7 @@ func file_aethera_agent_v1_commands_proto_init() {
 		(*Command_LogStreamStop)(nil),
 		(*Command_HealthProbe)(nil),
 		(*Command_ProxyEnsure)(nil),
+		(*Command_ProxyCertificates)(nil),
 		(*Command_DiscoveryRefresh)(nil),
 		(*Command_SystemPrune)(nil),
 		(*Command_AgentSelfUpdate)(nil),
@@ -3022,7 +3410,7 @@ func file_aethera_agent_v1_commands_proto_init() {
 		(*HealthProbe_Tcp)(nil),
 		(*HealthProbe_Container)(nil),
 	}
-	file_aethera_agent_v1_commands_proto_msgTypes[16].OneofWrappers = []any{
+	file_aethera_agent_v1_commands_proto_msgTypes[21].OneofWrappers = []any{
 		(*CommandResult_Empty)(nil),
 		(*CommandResult_ContainerCreate)(nil),
 		(*CommandResult_ContainerState)(nil),
@@ -3043,6 +3431,7 @@ func file_aethera_agent_v1_commands_proto_init() {
 		(*CommandResult_LogStreamStart)(nil),
 		(*CommandResult_HealthProbe)(nil),
 		(*CommandResult_ProxyEnsure)(nil),
+		(*CommandResult_ProxyCertificates)(nil),
 		(*CommandResult_Discovery)(nil),
 		(*CommandResult_AgentSelfUpdate)(nil),
 		(*CommandResult_ContainerExec)(nil),
@@ -3056,7 +3445,7 @@ func file_aethera_agent_v1_commands_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_aethera_agent_v1_commands_proto_rawDesc), len(file_aethera_agent_v1_commands_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   18,
+			NumMessages:   23,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

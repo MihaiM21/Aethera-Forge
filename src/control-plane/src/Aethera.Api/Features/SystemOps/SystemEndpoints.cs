@@ -1,11 +1,13 @@
 using Aethera.Api.Features.Agents;
 using Aethera.Api.Features.Jobs;
 using Aethera.Api.Features.Resources;
+using Aethera.Api.Http;
 using Aethera.Api.Http.Errors;
 using Aethera.Api.Security;
 using Aethera.Domain;
 using Aethera.Infrastructure.Persistence;
 using Aethera.Infrastructure.SelfOps;
+using FluentValidation;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 
@@ -43,6 +45,20 @@ public sealed record LocalServerDto(bool UpdaterAvailable, string State, string?
 
 public sealed record UpdateAgentRequest(string? Version = null);
 
+/// <summary>
+/// The host port the UI and API answer on. <c>port</c> is null when the control plane was not started by the installer's compose file;
+/// <c>available</c> is false when no updater that can change it is running (then: <c>aethera port</c> on the host). <c>state</c>: idle,
+/// requested, applying, done or failed; <c>targetPort</c> is the port of that change.
+/// </summary>
+public sealed record HttpPortDto(int? Port, bool Available, string State, int? TargetPort, string? Message, DateTimeOffset? UpdatedAt);
+
+public sealed record SetHttpPortRequest(int? Port = null);
+
+public sealed class SetHttpPortValidator : AbstractValidator<SetHttpPortRequest>
+{
+    public SetHttpPortValidator() => RuleFor(x => x.Port).NotNull().InclusiveBetween(1, 65535);
+}
+
 /// <summary>Version, update and maintenance endpoints (WP5.2).</summary>
 internal static class SystemEndpoints
 {
@@ -62,6 +78,15 @@ internal static class SystemEndpoints
             .WithDescription("Asks the updater container to back up the database, pull the new images and restart the stack. The API restarts: poll `GET /system/version` until it answers again.")
             .RequireAdmin(Scopes.Admin).Produces<UpdaterDto>(StatusCodes.Status202Accepted)
             .ProducesProblem(StatusCodes.Status409Conflict).ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        system.MapGet("/http-port", GetHttpPort).WithName("getSystemHttpPort")
+            .WithSummary("The host port of the UI and the state of the last change")
+            .RequireAdmin(Scopes.Read).Produces<HttpPortDto>();
+        system.MapPut("/http-port", SetHttpPort).WithName("setSystemHttpPort")
+            .WithSummary("Move the UI and API to another host port")
+            .WithDescription("Asks the updater container to check that the port is free and to recreate the control plane on it. The API restarts and then answers on the new port only (a dashboard domain is not affected); if it does not come up, the old port is restored. A firewall must let the new port through.")
+            .Validate<SetHttpPortRequest>()
+            .RequireAdmin(Scopes.Admin).Produces<HttpPortDto>(StatusCodes.Status202Accepted).ProducesProblem(StatusCodes.Status409Conflict);
 
         system.MapGet("/maintenance", GetMaintenance).WithName("getSystemMaintenance")
             .WithSummary("Retention settings, database backups and the last maintenance run")
@@ -175,8 +200,8 @@ internal static class SystemEndpoints
             return new ApiProblem(StatusCodes.Status409Conflict, "system.updater_unavailable",
                 "No updater is running next to the control plane. Run `aethera update` on the host (installations made with install.sh have it).");
         var status = await updater.GetStatusAsync(ct);
-        if (UpdaterControl.InFlight(status))
-            return new ApiProblem(StatusCodes.Status409Conflict, "system.update_in_progress", "An update is already in progress.");
+        if (UpdaterControl.InFlight(status) || UpdaterControl.InFlight(await updater.GetHttpPortStatusAsync(ct)))
+            return new ApiProblem(StatusCodes.Status409Conflict, "system.update_in_progress", "An update or a port change is already in progress.");
 
         try
         {
@@ -189,6 +214,40 @@ internal static class SystemEndpoints
         }
         await audit.RecordAsync("system.update_requested", "system", null, new { from = checker.CurrentVersion, to = latest.Version }, ct);
         return Results.Accepted("/api/v1/system/version", (await updater.GetStatusAsync(ct)) is var s ? new UpdaterDto(s.Available, s.State, s.TargetVersion, s.Message, s.UpdatedAt) : null);
+    }
+
+    private static async Task<HttpPortDto> BuildHttpPort(UpdaterControl updater, UpdateOptions options, CancellationToken ct)
+    {
+        var s = await updater.GetHttpPortStatusAsync(ct);
+        return new HttpPortDto(options.PublishedHttpPort, s.Available, s.State, s.Port, s.Message, s.UpdatedAt);
+    }
+
+    private static async Task<Ok<HttpPortDto>> GetHttpPort(
+        UpdaterControl updater, Microsoft.Extensions.Options.IOptions<UpdateOptions> options, CancellationToken ct) =>
+        TypedResults.Ok(await BuildHttpPort(updater, options.Value, ct));
+
+    private static async Task<IResult> SetHttpPort(
+        SetHttpPortRequest request, UpdaterControl updater, Microsoft.Extensions.Options.IOptions<UpdateOptions> options, IAuditLog audit, CancellationToken ct)
+    {
+        var port = request.Port!.Value;
+        var status = await updater.GetHttpPortStatusAsync(ct);
+        if (!status.Available)
+            return new ApiProblem(StatusCodes.Status409Conflict, "system.updater_unavailable", $"No updater that can change the port is running. Run `aethera port {port}` on the host.");
+        if (UpdaterControl.InFlight(status) || UpdaterControl.InFlight(await updater.GetStatusAsync(ct)))
+            return new ApiProblem(StatusCodes.Status409Conflict, "system.update_in_progress", "An update or a port change is already in progress.");
+        if (port == options.Value.PublishedHttpPort)
+            return new ApiProblem(StatusCodes.Status409Conflict, "system.port_unchanged", $"The UI is already on port {port}.");
+
+        try
+        {
+            await updater.RequestHttpPortAsync(port, ct);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return new ApiProblem(StatusCodes.Status409Conflict, "system.updater_unavailable", "The request could not be handed to the updater: the shared folder is not writable.");
+        }
+        await audit.RecordAsync("system.http_port_requested", "system", null, new { from = options.Value.PublishedHttpPort, to = port }, ct);
+        return Results.Accepted("/api/v1/system/http-port", await BuildHttpPort(updater, options.Value, ct));
     }
 
     private static async Task<LocalServerDto> BuildLocalServer(AetheraDbContext db, ICurrentActor actor, UpdaterControl updater, CancellationToken ct)

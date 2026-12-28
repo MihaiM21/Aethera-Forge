@@ -1068,8 +1068,183 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create the chosen Coolify applications (nothing is deployed) */
+        /** Create the chosen Coolify applications, services and databases (nothing is deployed) */
         post: operations["importFromCoolify"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/applications/{id}/handover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Which copy is in use, the one in Coolify or the one here, and what is in the way of moving it */
+        get: operations["getApplicationHandover"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/applications/{id}/handover/switch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take over from Coolify's copy
+         * @description A job. Coolify's proxy first gets one more copy of the site that forwards here, then its own copy leaves the rotation, and only when the site answers from here is that copy stopped (and kept). The site is not interrupted. When the copy keeps data in volumes, the switch is a deployment: visitors wait while the copy is stopped and its volumes are archived and unpacked here. If it does not work from here, everything goes back by itself.
+         */
+        post: operations["switchApplicationHandover"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/applications/{id}/handover/revert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Go back to Coolify's copy
+         * @description A job. Starts Coolify's containers again, waits until they are healthy and takes the bridge away. The application in Aethera keeps running, unless its data was moved: then it is stopped. Data written here meanwhile stays here.
+         */
+        post: operations["revertApplicationHandover"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/services/{id}/handover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Which copy is in use, the one in Coolify or the one here, and what is in the way of moving it */
+        get: operations["getServiceHandover"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/services/{id}/handover/switch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take over from Coolify's copy
+         * @description A job. A deployment: when the image is ready, Coolify's container is stopped (and kept), its volumes are archived and unpacked here, and the service starts on them under the host name and the port it had. Coolify's volumes are never written. When it does not come up here, Coolify's container is started again. If it does not work from here, everything goes back by itself.
+         */
+        post: operations["switchServiceHandover"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/services/{id}/handover/revert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Go back to Coolify's copy
+         * @description A job. Stops the service here and starts Coolify's container on its own data. Data written here meanwhile stays here.
+         */
+        post: operations["revertServiceHandover"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/servers/{id}/proxy/takeover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Which sites Coolify's proxy serves on this server, and whether Aethera's can serve them instead */
+        get: operations["getProxyTakeover"];
+        put?: never;
+        /**
+         * Take ports 80 and 443 over from Coolify's proxy
+         * @description A job. A second proxy of Aethera starts with Coolify's certificates and every site is tried on it; then new connections go to it while Coolify's proxy finishes the ones it has and stops; then Aethera's proxy takes the ports. No visitor is refused. A site that does not work through the new proxy stops the takeover before anybody is sent there. Coolify's proxy is stopped, not removed.
+         */
+        post: operations["takeProxyPorts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/servers/{id}/proxy/takeover/prepare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give the applications that moved the addresses they have in Coolify
+         * @description Adds the missing domains and deploys the version that runs now again, so that Aethera's proxy knows the sites. Visitors still come in through Coolify's proxy and are not interrupted.
+         */
+        post: operations["prepareProxyTakeover"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/servers/{id}/proxy/takeover/revert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give ports 80 and 443 back to Coolify's proxy
+         * @description A job, the same exchange the other way round. Coolify's proxy passes the visitors of the applications that moved on to Aethera, as before.
+         */
+        post: operations["revertProxyTakeover"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2091,6 +2266,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/servers/{id}/proxy/ports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Move the server's proxy to other host ports
+         * @description Applied on the server first and saved only when it worked: a port that something else holds is refused (`proxy.ports_failed`) and the proxy stays where it was. Ports other than 80 and 443 let it run next to another proxy; Let's Encrypt HTTP-01 certificates need port 80.
+         */
+        put: operations["setServerProxyPorts"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/git-credentials": {
         parameters: {
             query?: never;
@@ -2238,6 +2433,27 @@ export interface paths {
          * @description Asks the updater container to back up the database, pull the new images and restart the stack. The API restarts: poll `GET /system/version` until it answers again.
          */
         post: operations["startSystemUpdate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/http-port": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The host port of the UI and the state of the last change */
+        get: operations["getSystemHttpPort"];
+        /**
+         * Move the UI and API to another host port
+         * @description Asks the updater container to check that the port is free and to recreate the control plane on it. The API restarts and then answers on the new port only (a dashboard domain is not affected); if it does not come up, the old port is restored. A firewall must let the new port through.
+         */
+        put: operations["setSystemHttpPort"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3222,6 +3438,7 @@ export interface components {
             /** Format: uuid */
             buildServerId?: null | string;
             warnings?: null | string[];
+            importedFrom?: null | string;
         };
         /** @enum {unknown} */
         ApplicationSourceKind: "git" | "dockerImage" | "dockerfile" | "compose" | "static" | "nixpacks" | null;
@@ -3537,10 +3754,13 @@ export interface components {
         ComposeSourceRequest: {
             filePath?: null | string;
             inlineContent?: null | string;
+            publishPorts?: null | boolean;
         };
         ComposeSourceResponse: {
             filePath: null | string;
             inlineContent: null | string;
+            /** @default true */
+            publishPorts: boolean;
         };
         ConfirmHostKeyRequest: {
             fingerprint?: null | string;
@@ -3592,10 +3812,32 @@ export interface components {
             hiddenVariables: string[];
             warnings: string[];
             unsupported: null | string;
+            volumes: string[];
+            /** Format: int32 */
+            scheduledTasks: number | string;
+            publishedPorts: string[];
+            /** Format: uuid */
+            importedId: null | string;
         };
         CoolifyConnectionRequest: {
             url?: null | string;
             token?: null | string;
+        };
+        CoolifyDatabaseDto: {
+            sourceId: string;
+            name: string;
+            type: string;
+            project: string;
+            environment: string;
+            templateKey: null | string;
+            image: string;
+            volumes: string[];
+            /** Format: int32 */
+            publicPort: null | number | string;
+            warnings: string[];
+            unsupported: null | string;
+            /** Format: uuid */
+            importedId: null | string;
         };
         CoolifyImportDto: {
             results: components["schemas"]["CoolifyImportResultDto"][];
@@ -3604,9 +3846,12 @@ export interface components {
             /** Format: uuid */
             serverId?: null | string;
             applicationIds?: null | string[];
+            databaseIds?: null | string[];
+            serviceIds?: null | string[];
             /** Format: uuid */
             gitCredentialId?: null | string;
             includeDomains?: null | boolean;
+            includePublishedPorts?: null | boolean;
             url?: null | string;
             token?: null | string;
         };
@@ -3618,18 +3863,38 @@ export interface components {
             applicationId: null | string;
             message: null | string;
             warnings: string[];
+            /** @default application */
+            kind: string;
+            /** Format: uuid */
+            serviceId?: null | string;
         };
-        CoolifyOtherDto: {
+        CoolifyPreviewDto: {
+            applications: components["schemas"]["CoolifyApplicationDto"][];
+            services: components["schemas"]["CoolifyServiceDto"][];
+            databases: components["schemas"]["CoolifyDatabaseDto"][];
+            truncated: boolean;
+        };
+        CoolifyServiceDto: {
+            sourceId: string;
             name: string;
             type: string;
             project: string;
             environment: string;
-        };
-        CoolifyPreviewDto: {
-            applications: components["schemas"]["CoolifyApplicationDto"][];
-            services: components["schemas"]["CoolifyOtherDto"][];
-            databases: components["schemas"]["CoolifyOtherDto"][];
-            truncated: boolean;
+            images: string[];
+            domains: string[];
+            /** Format: int32 */
+            variables: number | string;
+            /** Format: int32 */
+            secrets: number | string;
+            hiddenVariables: string[];
+            volumes: string[];
+            /** Format: int32 */
+            scheduledTasks: number | string;
+            publishedPorts: string[];
+            warnings: string[];
+            unsupported: null | string;
+            /** Format: uuid */
+            importedId: null | string;
         };
         CreateApiTokenRequest: {
             name?: string;
@@ -4297,6 +4562,14 @@ export interface components {
             code: string;
             message: string;
         };
+        FormerContainerDto: {
+            name: string;
+            service: null | string;
+            image: string;
+            running: boolean;
+            routed: boolean;
+            dataPaths: string[];
+        };
         FreeCapacityResponse: {
             /** Format: double */
             cpuCores: null | number | string;
@@ -4370,6 +4643,33 @@ export interface components {
             gitCredentialId: null | string;
             autoDeploy: boolean;
         };
+        GivePortsBackRequest: {
+            /** Format: int32 */
+            httpPort?: null | number | string;
+            /** Format: int32 */
+            httpsPort?: null | number | string;
+        };
+        HandoverDto: {
+            state: components["schemas"]["HandoverState"];
+            canSwitch: boolean;
+            blockers: string[];
+            data: null | string;
+            warnings: string[];
+            sites: string[];
+            former: components["schemas"]["FormerContainerDto"][];
+            volumes: components["schemas"]["HandoverVolumeDto"][];
+            ports: (number | string)[];
+            revertBlocker?: null | string;
+        };
+        /** @enum {unknown} */
+        HandoverState: "coolify" | "aethera" | "unfinished";
+        HandoverVolumeDto: {
+            service: null | string;
+            path: string;
+            source: string;
+            /** Format: int64 */
+            sizeBytes: null | number | string;
+        };
         HealthCheckRequest: {
             type?: null | string;
             path?: null | string;
@@ -4424,6 +4724,17 @@ export interface components {
         HostKeyResponse: {
             algorithm: string;
             fingerprint: string;
+        };
+        HttpPortDto: {
+            /** Format: int32 */
+            port: null | number | string;
+            available: boolean;
+            state: string;
+            /** Format: int32 */
+            targetPort: null | number | string;
+            message: null | string;
+            /** Format: date-time */
+            updatedAt: unknown;
         };
         /** @enum {unknown} */
         ImagePullPolicy: "ifNotPresent" | "always" | "never";
@@ -4930,6 +5241,8 @@ export interface components {
          * @enum {unknown}
          */
         PortBindScope: "public" | "private" | "loopback";
+        /** @enum {unknown} */
+        PortHolder: "none" | "coolify" | "aethera";
         PortMappingSpec: {
             /** Format: int32 */
             containerPort: number | string;
@@ -4969,10 +5282,30 @@ export interface components {
             isHttp: boolean;
             bindScope?: components["schemas"]["PortBindScope"];
         };
+        PortTakeoverDto: {
+            holder: components["schemas"]["PortHolder"];
+            sites: components["schemas"]["TakeoverSiteDto"][];
+            blockers: string[];
+            warnings: string[];
+        };
         PreflightCheckDto: {
             name: string;
             status: string;
             message: string;
+        };
+        PrepareTakeoverDto: {
+            domains: string[];
+            deployments: components["schemas"]["PreparedDeploymentDto"][];
+            problems: string[];
+        };
+        PreparedDeploymentDto: {
+            /** Format: uuid */
+            workloadId: string;
+            name: string;
+            /** Format: uuid */
+            deploymentId: string;
+            /** Format: uuid */
+            jobId: string;
         };
         PreviewDeploymentDto: {
             /** Format: uuid */
@@ -5100,6 +5433,13 @@ export interface components {
             /** Format: int32 */
             port: null | number | string;
             isHttp: boolean;
+        };
+        ProxyPortsDto: {
+            /** Format: int32 */
+            httpPort: number | string;
+            /** Format: int32 */
+            httpsPort: number | string;
+            httpChallengeWorks: boolean;
         };
         ProxySettingsDto: {
             acmeEmail: null | string;
@@ -5575,6 +5915,16 @@ export interface components {
             buildMemoryLimitBytes?: null | number | string;
             /** Format: uuid */
             buildRegistryId?: null | string;
+            /**
+             * Format: int32
+             * @default 80
+             */
+            proxyHttpPort: number | string;
+            /**
+             * Format: int32
+             * @default 443
+             */
+            proxyHttpsPort: number | string;
         };
         /** @enum {unknown} */
         ServerRole: "master" | "build" | "storage" | "ci" | "worker";
@@ -5608,6 +5958,7 @@ export interface components {
             /** Format: date-time */
             updatedAt: unknown;
             warnings?: null | string[];
+            importedFrom?: null | string;
         };
         ServiceSummary: {
             /** Format: uuid */
@@ -5687,6 +6038,16 @@ export interface components {
             name: string;
             mountPath: string;
         };
+        SetHttpPortRequest: {
+            /** Format: int32 */
+            port?: null | number | string;
+        };
+        SetProxyPortsRequest: {
+            /** Format: int32 */
+            httpPort?: null | number | string;
+            /** Format: int32 */
+            httpsPort?: null | number | string;
+        };
         SetUpdateChannelRequest: {
             channel?: null | string;
         };
@@ -5724,6 +6085,8 @@ export interface components {
             /** Format: date-time */
             updatedAt: unknown;
         };
+        /** @enum {unknown} */
+        SiteReadiness: "ready" | "prepare" | "coolify";
         /** @enum {unknown} */
         SmtpEncryption: "none" | "startTls" | "tls";
         SshHostKeyStateResponse: {
@@ -5774,6 +6137,11 @@ export interface components {
         };
         /** @enum {unknown} */
         StepStatus: "running" | "succeeded" | "failed" | "skipped" | "cancelled";
+        SwitchHandoverRequest: {
+            leaveData?: null | boolean;
+            copyData?: null | boolean;
+            publishPorts?: null | boolean;
+        };
         SystemBackupPolicyResponse: {
             policy: null | components["schemas"]["BackupPolicyResponse"];
             defaultSchedule: string;
@@ -5790,6 +6158,22 @@ export interface components {
             /** @default stable */
             channel: string;
             preflight?: null | components["schemas"]["PreflightCheckDto"][];
+        };
+        TakePortsRequest: {
+            leaveSites?: null | boolean;
+        };
+        TakeoverSiteDto: {
+            host: string;
+            path: string;
+            https: boolean;
+            readiness: components["schemas"]["SiteReadiness"];
+            reason: null | string;
+            /** Format: uuid */
+            workloadId: null | string;
+            workloadName: null | string;
+            workloadKind: null | string;
+            /** Format: date-time */
+            certificateUntil: unknown;
         };
         ToolInfo: {
             name: string;
@@ -11457,6 +11841,665 @@ export interface operations {
             };
         };
     };
+    getApplicationHandover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HandoverDto"];
+                };
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    switchApplicationHandover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": null | components["schemas"]["SwitchHandoverRequest"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobDto"];
+                };
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    revertApplicationHandover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobDto"];
+                };
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getServiceHandover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HandoverDto"];
+                };
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    switchServiceHandover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": null | components["schemas"]["SwitchHandoverRequest"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobDto"];
+                };
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    revertServiceHandover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobDto"];
+                };
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getProxyTakeover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortTakeoverDto"];
+                };
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    takeProxyPorts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": null | components["schemas"]["TakePortsRequest"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobDto"];
+                };
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    prepareProxyTakeover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrepareTakeoverDto"];
+                };
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    revertProxyTakeover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": null | components["schemas"]["GivePortsBackRequest"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobDto"];
+                };
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     listSecrets: {
         parameters: {
             query?: {
@@ -16206,6 +17249,77 @@ export interface operations {
             };
         };
     };
+    setServerProxyPorts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetProxyPortsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProxyPortsDto"];
+                };
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Validation failed (validation.failed). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     listGitCredentials: {
         parameters: {
             query?: {
@@ -16846,6 +17960,122 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getSystemHttpPort: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HttpPortDto"];
+                };
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error (internal.error). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    setSystemHttpPort: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetHttpPortRequest"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HttpPortDto"];
+                };
+            };
+            /** @description Not authenticated (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Role or token scope insufficient (auth.forbidden, auth.insufficient_scope). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Validation failed (validation.failed). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
                 };
             };
             /** @description Unexpected error (internal.error). */

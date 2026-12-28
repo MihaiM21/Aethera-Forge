@@ -69,6 +69,14 @@ public sealed class TeardownJobHandler : IJobHandler
             if (!composeDown)
                 foreach (var id in deployments.SelectMany(d => d.ContainerIds)) names.Add(id);
 
+            // The bridge and the guard of a handover (ADR 0019) would send visitors to an application that is gone.
+            if (workload.ImportedFrom is not null)
+            {
+                var helpers = await resolver.ExecuteAsync<ContainerListCommand, IReadOnlyList<DockerContainer>>(
+                    serverId, new ContainerListCommand(LabelFilters: [$"{Handover.HandoverPlanner.WorkloadLabel}={workload.Id}"]), WorkloadContainers.Options(context, "teardown.helpers"), cancellationToken);
+                if (helpers.Outcome.Succeeded) names.UnionWith(helpers.Outcome.EnsureSucceeded().Select(c => c.Id));
+            }
+
             foreach (var name in names)
             {
                 await context.Log.WriteSystemAsync($"Stopping and removing {name}", cancellationToken);

@@ -63,6 +63,33 @@ public class TraefikProxyProviderTests
 
         Assert.Throws<ArgumentException>(() => _p.BuildEnsureCommand(new ProxySettings("a\"b@x.io")));
     }
+
+    [Fact]
+    public void Next_to_another_proxy_only_the_dns_challenge_is_configured()
+    {
+        var beside = new ProxySettings("ops@example.com")
+        {
+            HttpPort = 18080, HttpsPort = 18443, ControlPlane = new ControlPlaneRoute("aethera.example.com", Https: true),
+        };
+        var command = _p.BuildEnsureCommand(beside);
+        Assert.Equal((18080, 18443), (command.HttpPort, command.HttpsPort));
+        var config = Encoding.UTF8.GetString(command.Config);
+        Assert.DoesNotContain("certificatesResolvers", config); // every HTTP-01 attempt would fail and count against the limit
+        Assert.Contains("address: \":80\"", config); // inside the container nothing moves
+        var dashboard = Encoding.UTF8.GetString(command.DynamicConfig!);
+        Assert.Contains("port: \"18443\"", dashboard);
+        Assert.Contains("permanent: false", dashboard);
+        Assert.DoesNotContain("certResolver", dashboard);
+
+        var dns = Encoding.UTF8.GetString(_p.BuildEnsureCommand(beside with { DnsChallenge = new DnsChallengeSettings("cloudflare", "token") }).Config);
+        Assert.Contains("dnsChallenge", dns);
+        Assert.DoesNotContain("httpChallenge", dns);
+
+        // Taking 80 and 443 over brings the rest back.
+        var after = _p.BuildEnsureCommand(beside with { HttpPort = 80, HttpsPort = 443 });
+        Assert.Contains("httpChallenge", Encoding.UTF8.GetString(after.Config));
+        Assert.Contains("permanent: true", Encoding.UTF8.GetString(after.DynamicConfig!));
+    }
 }
 
 public class GitProviderTests

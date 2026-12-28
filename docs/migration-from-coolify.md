@@ -29,7 +29,7 @@ In Coolify, write down for every resource: the repository and branch (or image a
 
 Decide the cut-over order: databases last (they hold state), stateless applications first.
 
-Applications can be imported (next but one section), so for them this inventory is a check list. Services, databases, volumes and data are not imported.
+Applications, one-click services and databases can be imported (next but one section), so for them this inventory is a check list. Their data moves in its own step.
 
 ## 1. Install Aethera on the new server
 
@@ -40,19 +40,87 @@ curl -fsSL https://github.com/MihaiM21/aethera-forge/releases/latest/download/in
 
 Back up `/opt/aethera/.env`. See [install.md](install.md) for the details and for adding more servers (for example a separate build or database server, which is a good idea for production).
 
-**One server.** If Aethera must run on the machine Coolify is on today, both want ports 80 and 443 (Coolify's proxy and Aethera's Traefik). Stop Coolify's proxy first (`docker stop coolify-proxy`), which takes Coolify's applications offline: only do this for a short, planned cut-over, never for a rehearsal. Prefer a second server.
+**One server.** Aethera can be installed on the machine Coolify is on today, with Coolify running. The installer sees that ports 80, 443 and 8080 are taken and chooses others: the UI usually comes up on 8090 and Aethera's proxy on 18080 (HTTP) and 18443 (HTTPS); it prints them at the end. Coolify's sites are not touched ([ADR 0017](architecture/0017-side-by-side-with-another-proxy.md)).
+
+- Test an application on Aethera's proxy with the port in the address, for example `http://app.203.0.113.5.sslip.io:18080`. An HTTPS domain answers on `:18443`, with a certificate browsers warn about unless the domain uses a DNS provider.
+- Open the new ports in the firewall, or reach them through an SSH tunnel.
+- Both platforms share the machine's memory. Move one application at a time and stop its Coolify copy once the new one serves.
+- At the end, Aethera takes ports 80 and 443 over (*Take over ports 80 and 443*, below). With Coolify's Traefik instead of Caddy, stop Coolify's proxy (`docker stop coolify-proxy`) and set **Servers > local > Settings > Proxy ports** to 80 and 443; sites are unreachable between these two steps, and new certificates are requested.
+- Do not delete a resource in Coolify whose data you still need: Coolify can delete its volumes with it.
 
 ## Import the applications
 
-Settings > Import (administrators) reads Coolify's API and creates the applications in Aethera, with their projects and environments, build settings, port, health check, resource limits, deploy commands, watch paths and environment variables.
+Settings > Import (administrators) reads Coolify's API and creates what you choose in Aethera, in the same projects and environments:
+
+| In Coolify | In Aethera |
+|---|---|
+| Application | Application, with build settings, port, health check, limits, deploy commands, watch paths, variables, volumes and scheduled tasks |
+| PostgreSQL, MySQL, MariaDB, MongoDB, Redis | Service from the template, with the **same image**, user, password and limits |
+| One-click service | Compose application, with its variables, domains and scheduled tasks |
+| KeyDB, Dragonfly, ClickHouse, SQLite | Listed, not imported |
 
 1. In Coolify, enable API access and create a token with the permissions `read` and `read:sensitive` (without the second one Coolify does not give out variable values). Delete the token afterwards.
-2. In Aethera, enter Coolify's address and the token and press *Look at Coolify*. Nothing changes yet: you get the list of applications, what each one will become, and a warning for every setting that cannot be carried over.
-3. Choose the applications and the server, and import. **Nothing is deployed and automatic deploys are off**, so Coolify keeps serving.
+2. In Aethera, enter Coolify's address and the token and press *Look at Coolify*. Nothing changes yet: you get everything it holds, what each one will become, and a warning for every setting that cannot be carried over. On the same server, use the server's address (`http://<server ip>:8000`), not `localhost`.
+3. Take off what you do not want, choose the server, and import. **Nothing is deployed, automatic deploys are off and scheduled tasks are switched off**, so Coolify keeps serving and nothing runs twice.
 
-Not imported, so set them up by hand (the steps below): services and databases (create them from templates), persistent storage (Coolify's API does not list it: check the *Persistent Storage* page of every application), deploy keys and private repository access (add a Git credential or connect a GitHub App before the import and pick it there), basic auth, custom labels and docker options, command health checks, and variables Coolify only showed once. Coolify's preview variables are skipped.
+**Former names keep working.** Coolify's applications reach a database by its identifier (`postgres://...@nca1exampledatabase00001:5432/app`). An imported database, service or application still answers to that name inside its environment, so connection strings do not have to change. It works inside the same environment, like every service name. On the server Coolify is on, a deployment also connects an application to a database it names in another environment.
 
-Variables whose names look like passwords, tokens or keys become secrets. Check them, and replace the database and Redis host names with the names of your new services before the first deployment. Domains are left out unless you tick *Add the domains too*: do that only once DNS points at Aethera or a DNS provider is set up (see Cloudflare below).
+**Volumes come over empty.** On the same server, do not deploy an imported database: move it with its data (below). Between two servers, copy the data yourself (section 3).
+
+**Host ports are left out** unless you tick *Publish the same ports*, because Coolify holds them on the same server. Databases are always imported closed, also those Coolify opens to the internet; moving one with its data opens the same port, if you leave that ticked. For a compose application this is the switch *Publish the host ports the file asks for* in its Build tab; the file itself is not changed.
+
+## Move the applications one by one (same server, Coolify with Caddy)
+
+While Coolify's proxy keeps ports 80 and 443, each imported application can take its visitors over by itself, without an interruption ([ADR 0019](architecture/0019-moving-applications-one-by-one.md)). DNS and certificates do not change.
+
+1. **Deploy it in Aethera.** Coolify's copy keeps serving. A database that is still in Coolify is reached under the name the variables already have; the deployment log says what was connected. From now on background jobs run in both copies, so do not wait long with the next step.
+2. **Test it** on Aethera's proxy port (above).
+3. **Switch:** Overview > *Move from Coolify* > *Switch to Aethera*. The application here is asked first, then the visitors move, then the Coolify copy is stopped. If the site does not work from here, everything goes back by itself.
+4. **Switch off automatic deployments** of that application in Coolify. A push would start the old copy again: it gets no visitors, but it runs.
+5. If something is wrong later, *Back to Coolify* starts the old copy and gives it its visitors back. Data that was written meanwhile stays in the database both use.
+
+Coolify with Traefik cannot do this; there the applications move together, at the end.
+
+## Move the databases and volumes (same server)
+
+Applications can move before or after the database they use: both find it under the same name wherever it runs ([ADR 0020](architecture/0020-moving-data-from-coolify.md)).
+
+1. **Choose a quiet moment.** The database is stopped while its data is copied. The page shows how large it is, and the free space on the server has to be about twice that. Applications that use it get errors meanwhile and must be able to connect again; most do.
+2. **Move:** service > Overview > *Move from Coolify* > *Switch to Aethera*. Do not deploy it first, that is part of it. *Keep port ... open* publishes the port Coolify opens now, so that programs on your computer go on working. Who may use it is decided by your firewall, as before.
+3. **Look at the applications that use it.** If something is wrong, *Back to Coolify* starts the old database on the data it had. What was written in Aethera since then stays in Aethera.
+4. **Do not start the old one in Coolify again.** Two databases would answer to one name.
+5. **Set up backups** for the database here ([backups.md](backups.md)).
+
+An application with volumes (uploads, a compose file with its own database) moves the same way, with its own *Switch to Aethera*, after it was deployed here once. Visitors wait while the data is copied and then get their page. Behind Cloudflare they get an error after 100 seconds, so take *Copy its data* off and copy by hand if there is a lot.
+
+What cannot be moved: folders of the server that Coolify mounts, and a Redis that keeps snapshots only (the page says what to do).
+
+**The archives.** Every copy leaves an encrypted archive in `/var/lib/aethera/backups/coolify/<name>/`. Coolify's own volumes are not changed either. To get at the files of an archive:
+
+```bash
+sudo aethera backup-decrypt /var/lib/aethera/backups/coolify/<name>/<file>.tar.gz.aeb /root/data.tar.gz
+tar tzf /root/data.tar.gz | head
+```
+
+Delete them when everything has worked for a while; they are not removed automatically.
+
+## Take over ports 80 and 443 (same server, Coolify with Caddy)
+
+When everything you want to keep has moved, Aethera's proxy takes Coolify's place. No visitor is refused, and the certificates come along ([ADR 0021](architecture/0021-taking-over-ports-80-and-443.md)).
+
+1. **Enter an email for Let's Encrypt** in Settings > System, if there is none. Certificates are renewed with it.
+2. Open **Servers > local > Settings > Proxy ports**. The panel lists every site Coolify's proxy serves. *Would stop* means that its application is still in Coolify: move it first, or accept that it goes.
+3. ***Prepare the sites*** adds the addresses that are missing in Aethera and deploys those applications again. Visitors do not notice.
+4. ***Take over ports 80 and 443.*** Every site is tried first. If one does not work, nothing changes and the job says which.
+5. **Stop the proxy in Coolify** too (Server > Proxy), so that Coolify does not try to start it again. Coolify's own address stops working: use `http://<server ip>:8000`.
+
+*Give the ports back to Coolify* on the same page undoes it, also with nobody refused. Until then a single application cannot go back to Coolify.
+
+Behind Cloudflare nothing changes: it finds the same certificate on the same address. If you run a Cloudflare tunnel, point it at `http://localhost:80` before, not at the container `coolify-proxy`.
+
+Not imported, so set them up by hand (the steps below): host folders and files mounted from Coolify, custom database configuration files, TLS of databases, backup schedules, deploy keys and private repository access (add a Git credential or connect a GitHub App before the import and pick it there), basic auth, custom labels and docker options, command health checks, and variables Coolify only showed once. Coolify's preview variables are skipped.
+
+Variables whose names look like passwords, tokens or keys become secrets. Check them. Replace a database host name only when that database was not imported. Domains are left out unless you tick *Add the domains too*: do that only once DNS points at Aethera or a DNS provider is set up (see Cloudflare below).
 
 ## 2. Recreate the stack in Aethera
 
@@ -77,6 +145,8 @@ Things Coolify does that you may rely on and that need a decision:
 - **Prometheus configuration**: the template starts Prometheus with its default configuration. Mount your `prometheus.yml` (a bind mount of a file you place on the server, administrator role) or edit the service's command. Bind mounts are only allowed **under `/var/lib/aethera`** on the server (for example `/var/lib/aethera/prometheus/prometheus.yml`); any other host path is refused when the deployment starts; Grafana's data sources and dashboards are in its volume, so copy that volume (below) rather than rebuilding them.
 
 ## 3. Copy the data (the cut-over window)
+
+This is for two servers. On the same server, *Move the databases and volumes* above does it.
 
 Do a **rehearsal** with a copy first, to know how long it takes, then repeat it for real. For each stateful service, stop writes (stop the applications that use it in Coolify, or put them in maintenance), copy, restore, start the Aethera applications.
 

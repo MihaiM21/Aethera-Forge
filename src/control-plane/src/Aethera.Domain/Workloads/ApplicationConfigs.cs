@@ -87,5 +87,11 @@ public class ComposeSource
     /// <summary>Path of the compose file inside the repository; null when <see cref="InlineContent"/> is used.</summary>
     public string? FilePath { get; set; }
     public string? InlineContent { get; set; }
+
+    /// <summary>
+    /// Publish the host ports the file asks for. Off while something else on the server holds them (the copy an application moves away from,
+    /// ADR 0019); its domains work either way.
+    /// </summary>
+    public bool PublishPorts { get; set; } = true;
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
 }

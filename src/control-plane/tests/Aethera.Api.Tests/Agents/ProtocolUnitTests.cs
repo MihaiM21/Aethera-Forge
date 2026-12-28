@@ -136,6 +136,8 @@ public sealed class CommandMapperTests
             [new LogStreamStopCommand("s1"), Command.RequestOneofCase.LogStreamStop],
             [new HealthProbeCommand(new HttpProbeTarget("http://127.0.0.1/health"), TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(1), 3), Command.RequestOneofCase.HealthProbe],
             [new ProxyEnsureCommand("traefik", [1, 2, 3]), Command.RequestOneofCase.ProxyEnsure],
+            [new ProxyEnsureCommand("traefik", [1]) { Takeover = new ProxyTakeoverSpec("coolify", true, [new ProxySiteSpec("a.example.com", "/", true)]) }, Command.RequestOneofCase.ProxyEnsure],
+            [new ProxyCertificatesCommand(), Command.RequestOneofCase.ProxyCertificates],
             [new DiscoveryRefreshCommand(), Command.RequestOneofCase.DiscoveryRefresh],
             [new SystemPruneCommand(StoppedContainers: true, KeepImages: ["a:1"]), Command.RequestOneofCase.SystemPrune],
             [new AgentSelfUpdateCommand("https://example.com/agent", new string('a', 64), "1.2.3"), Command.RequestOneofCase.AgentSelfUpdate],
@@ -291,6 +293,9 @@ public sealed class CommandMapperTests
     public void Capabilities_gate_the_commands_that_need_one()
     {
         Assert.Equal("compose.v2", Mapper.CapabilityOf(new ComposeUpCommand(Project)));
+        Assert.Equal("proxy.traefik", Mapper.CapabilityOf(new ProxyEnsureCommand("traefik", [1])));
+        // An agent without the port fields would take 80 and 443 from the proxy that holds them (ADR 0017).
+        Assert.Equal("proxy.ports", Mapper.CapabilityOf(new ProxyEnsureCommand("traefik", [1], HttpPort: 18080, HttpsPort: 18443)));
         Assert.Equal("logs.follow", Mapper.CapabilityOf(new LogStreamStartCommand("s", "c")));
         Assert.Equal("selfupdate", Mapper.CapabilityOf(new AgentSelfUpdateCommand("u", "h", "v")));
         Assert.Equal("build.nixpacks", Mapper.CapabilityOf(new BuildImageCommand(new BuildSpec("b", BuildEngineKind.Nixpacks, ["t"]))));

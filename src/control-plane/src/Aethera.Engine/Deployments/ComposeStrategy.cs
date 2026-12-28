@@ -35,6 +35,8 @@ public sealed class ComposeStrategy : IDeploymentStrategy
             await run.RunPreDeployAsync(current.Count == 0 ? null : HookContainer(run, current, FailureCodes.PreDeployFailed, DeploymentStep.Container), ct);
         }
 
+        if (run.Plan.Takeover is { } copy) await copy.CopyAsync(ct);
+
         // A compose file from the repository is built on the server (`build:` services); an inline file has no build context.
         ComposeOutcome outcome;
         try
@@ -77,6 +79,7 @@ public sealed class ComposeStrategy : IDeploymentStrategy
         if (run.Plan.Hooks?.PostDeploy is not null)
             await run.RunPostDeployAsync(HookContainer(run, outcome.Services, FailureCodes.PostDeployFailed, DeploymentStep.Running)!, ct);
 
+        if (run.Plan.Takeover is { } check) await check.CheckAsync(ct);
         return outcome.Services.Select(s => s.ContainerId).ToList();
     }
 

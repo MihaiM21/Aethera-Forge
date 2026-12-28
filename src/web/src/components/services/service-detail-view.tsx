@@ -20,6 +20,7 @@ import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/sonner";
+import { HandoverPanel } from "@/components/applications/handover-panel";
 import { MovePanel } from "@/components/applications/move-panel";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { isApiError } from "@/lib/api/errors";
@@ -346,7 +347,8 @@ export function ServiceDetailView({ api = resourcesApi, id: idProp }: { api?: Re
               </TabsTrigger>
             ))}
           </TabsList>
-          <TabsContent value="overview">
+          <TabsContent value="overview" className="grid gap-6">
+            {s.importedFrom === "coolify" && admin && <HandoverPanel kind="services" id={s.id} api={api} />}
             <Overview service={s} api={api} />
           </TabsContent>
           <TabsContent value="deployments">

@@ -29,6 +29,9 @@ public sealed record ComposeSourceRequest
 {
     public string? FilePath { get; init; }
     public string? InlineContent { get; init; }
+
+    /// <summary>Publish the host ports the file asks for. Default true; off lets it run next to something that holds them.</summary>
+    public bool? PublishPorts { get; init; }
 }
 
 public sealed record BuildConfigRequest
@@ -133,7 +136,7 @@ public sealed record GitSourceResponse(
 
 public sealed record ImageSourceResponse(Guid? RegistryId, string Image, string Tag, ImagePullPolicy PullPolicy);
 
-public sealed record ComposeSourceResponse(string? FilePath, string? InlineContent);
+public sealed record ComposeSourceResponse(string? FilePath, string? InlineContent, bool PublishPorts = true);
 
 public sealed record BuildConfigResponse(
     string Engine, string Context, string? DockerfilePath, string? DockerfileInline, string? InstallCommand, string? BuildCommand,
@@ -148,7 +151,7 @@ public sealed record ApplicationResponse(
     Guid Id, string Name, string Slug, string? Description, Guid ProjectId, Guid EnvironmentId, Guid ServerId, ApplicationSourceKind SourceKind,
     WorkloadStatusResponse State, GitSourceResponse? GitSource, ImageSourceResponse? Image, ComposeSourceResponse? Compose,
     BuildConfigResponse? Build, RuntimeResponse Runtime, System.Text.Json.Nodes.JsonObject CustomLabels, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
-    DeploySettingsResponse Deploy, Guid? BuildServerId = null, IReadOnlyList<string>? Warnings = null);
+    DeploySettingsResponse Deploy, Guid? BuildServerId = null, IReadOnlyList<string>? Warnings = null, string? ImportedFrom = null);
 
 /// <summary>Lighter list shape (no build/runtime blobs).</summary>
 public sealed record ApplicationSummary(

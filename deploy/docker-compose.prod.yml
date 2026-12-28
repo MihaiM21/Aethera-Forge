@@ -48,6 +48,8 @@ services:
       ConnectionStrings__Redis: redis:6379
       # What agents dial and what the gRPC server certificate names: a hostname or IP slave servers can reach.
       Aethera__Agents__PublicEndpoint: ${AETHERA_PUBLIC_HOST:?set by install.sh}:${AETHERA_GRPC_PORT:-9443}
+      # The image of a handover's forwarder (ADR 0019): the agent's, which this machine has already.
+      Aethera__Agents__Image: ${AETHERA_AGENT_IMAGE:-ghcr.io/mihaim21/aethera-forge/agent}:${AETHERA_VERSION:-latest}
       # Connect this machine's agent container as the "local" server once the first owner has registered (false: only Servers > Use this machine).
       Aethera__Agents__AutoLocalServer: ${AETHERA_AUTO_LOCAL_SERVER:-true}
       # AES-256 key (base64, 32 bytes) that encrypts secrets and the internal CA key. Losing it makes stored secrets unreadable.
@@ -71,6 +73,10 @@ services:
       # when something other than Aethera's own proxy sits in front. Without it the UI is still reachable behind Traefik, but the session
       # cookie uses its plain (non-__Host-) form and the audit log sees the proxy's address instead of the client's.
       Aethera__Http__TrustedProxies: ${AETHERA_TRUSTED_PROXIES:-}
+      # Ports as they are published on the host, so the UI can show and change them (ADR 0017). The proxy ports only seed the "local" server.
+      Aethera__Updates__PublishedHttpPort: ${AETHERA_HTTP_PORT:-8080}
+      Aethera__Proxy__HttpPort: ${AETHERA_PROXY_HTTP_PORT:-80}
+      Aethera__Proxy__HttpsPort: ${AETHERA_PROXY_HTTPS_PORT:-443}
       Aethera__Updates__Repository: ${AETHERA_UPDATE_REPOSITORY:-MihaiM21/aethera-forge}
       Aethera__Updates__ApiBaseUrl: ${AETHERA_UPDATE_API_URL:-https://api.github.com}
       Aethera__Updates__Enabled: ${AETHERA_UPDATE_CHECK:-true}

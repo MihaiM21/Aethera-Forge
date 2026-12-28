@@ -93,6 +93,10 @@ last used + IP, `revoked_at`), `user_sessions` (hashed cookie secret, expiry, re
 - `dns_providers` (Cloudflare API token as a `dnsCredential` secret, visible zones). `domains` gained `compose_service`, `redirect_to`, `strip_path_prefix`, `basic_auth_secret_id` (`basicAuth` secret with htpasswd lines) and `dns_provider_id` (DNS-01); `workloads.custom_labels jsonb` holds administrator-set container labels.
 
 **Automatic domains** (`AutomaticDomains`, ADR 0011)
+- `workloads.imported_from` and `workloads.imported_id` say where an imported workload came from (`coolify` and its identifier there). The identifier stays a DNS alias in the environment's network (ADR 0018).
+- `workloads.data_moved_at` and `workloads.former_containers` record a move of the data from Coolify: when it was copied, and which containers were stopped for it. Containers without a time: the move is under way or stopped half way (ADR 0020).
+- `compose_sources.publish_ports` (default true): false leaves the host ports of the compose file unpublished (ADR 0019).
+- `servers.proxy_http_port` and `servers.proxy_https_port` (null = 80 and 443) are the host ports of the server's proxy (ADR 0017). They are written only after the agent applied them.
 - `servers.wildcard_domain` (null = `<public ip>.sslip.io`) is the base of the domains generated for new workloads; `domains.is_automatic` marks such a row; `workloads.auto_domain_assigned` records that one was created (or skipped) once, so deleting it sticks. The migration sets the flag on every existing workload: an upgrade adds no routes.
 - `settings` keys `proxy` (`acmeEmail`, `staging`) and `dashboard` (`domain`, `https`, `serverId`) hold the proxy and control-plane domain settings edited in Settings > System; on first start they are seeded from `AETHERA_ACME_EMAIL` / `AETHERA_DOMAIN`.
 

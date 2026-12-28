@@ -18,8 +18,12 @@
 #   --from-source [<ref>]     build the images on this machine from the repository (branch or tag, default master) instead of pulling a
 #                             release. Used automatically while no release is published. No updater: re-run this script to update.
 #   --compose-file <path>     use this compose file instead of downloading docker-compose.prod.yml (for development)
-#   --http-port <n>           host port of the UI/API (AETHERA_HTTP_PORT, default 8080)
-#   --grpc-port <n>           host port of the agent gateway (AETHERA_GRPC_PORT, default 9443)
+#   --http-port <n>           host port of the UI/API (AETHERA_HTTP_PORT, default 8080, or the next free one when that is taken)
+#   --grpc-port <n>           host port of the agent gateway (AETHERA_GRPC_PORT, default 9443, or the next free one)
+#   --proxy-http-port <n>, --proxy-https-port <n>
+#                             host ports of Aethera's proxy on this machine (AETHERA_PROXY_HTTP_PORT, AETHERA_PROXY_HTTPS_PORT). Default 80
+#                             and 443; when another proxy (Coolify's, for example) holds one of them, free ports from 18080 and 18443, so
+#                             both platforms run side by side. Later: Servers > Settings
 #   --expose-http             with --domain, keep the plain HTTP port open to the network (AETHERA_EXPOSE_HTTP=1). Without it, a new
 #                             installation with a domain, an owner and the local agent listens on 127.0.0.1 only: the UI is served by the proxy
 #
@@ -37,8 +41,11 @@ ADMIN_EMAIL="${AETHERA_ADMIN_EMAIL:-}"
 ADMIN_PASSWORD="${AETHERA_ADMIN_PASSWORD:-}"
 ADMIN_NAME="${AETHERA_ADMIN_NAME:-Administrator}"
 ORG_NAME="${AETHERA_ORG_NAME:-Aethera}"
-HTTP_PORT="${AETHERA_HTTP_PORT:-8080}"
-GRPC_PORT="${AETHERA_GRPC_PORT:-9443}"
+# Empty = not chosen: the .env of an existing installation, else the default or a free port (see "ports" below).
+HTTP_PORT="${AETHERA_HTTP_PORT:-}"
+GRPC_PORT="${AETHERA_GRPC_PORT:-}"
+PROXY_HTTP_PORT="${AETHERA_PROXY_HTTP_PORT:-}"
+PROXY_HTTPS_PORT="${AETHERA_PROXY_HTTPS_PORT:-}"
 WITH_AGENT=1
 EXPOSE_HTTP="${AETHERA_EXPOSE_HTTP:-0}"
 COMPOSE_FILE_SRC=""
@@ -67,7 +74,9 @@ while [ $# -gt 0 ]; do
     --compose-file) COMPOSE_FILE_SRC="${2:?--compose-file needs a value}"; shift 2 ;;
     --http-port) HTTP_PORT="${2:?--http-port needs a value}"; shift 2 ;;
     --grpc-port) GRPC_PORT="${2:?--grpc-port needs a value}"; shift 2 ;;
-    -h|--help) sed -n '2,27p' "$0"; exit 0 ;;
+    --proxy-http-port) PROXY_HTTP_PORT="${2:?--proxy-http-port needs a value}"; shift 2 ;;
+    --proxy-https-port) PROXY_HTTPS_PORT="${2:?--proxy-https-port needs a value}"; shift 2 ;;
+    -h|--help) sed -n '2,31p' "$0"; exit 0 ;;
     *) die "unknown option: $1" ;;
   esac
 done
@@ -169,6 +178,48 @@ env_set() {
 # A first installation gets the safe defaults below; running the installer again never changes how an existing one is reached.
 FRESH=0
 [ -n "$(env_get AETHERA_DB_PASSWORD)" ] || FRESH=1
+
+# ---- ports ------------------------------------------------------------------------------------------------------------
+# Something on this machine listens on a TCP port: a program (/proc/net), or a container whose port Docker forwards without a listener.
+port_taken() { # port_taken <n>
+  local hex; hex="$(printf ':%04X' "$1")"
+  if cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | awk -v p="$hex" '$4 == "0A" && substr($2, length($2) - 4) == p {f = 1} END {exit !f}'; then return 0; fi
+  docker ps -q | xargs -r docker inspect --format '{{range .NetworkSettings.Ports}}{{range .}}{{println .HostPort}}{{end}}{{end}}' 2>/dev/null | grep -x "$1" >/dev/null # not -q: it must read to the end (pipefail)
+}
+free_port_from() { # free_port_from <n>: the first free port of the hundred from <n>
+  local p
+  for p in $(seq "$1" $(($1 + 99))); do port_taken "$p" || { echo "$p"; return 0; }; done
+  die "no free port between $1 and $(($1 + 99))"
+}
+# choose_port <chosen> <name in the .env> <default> <where to look when the default is taken>
+# A port that was asked for is used or refused, never replaced; an existing installation keeps what it has.
+choose_port() {
+  local saved; saved="$(env_get "$2")"
+  if [ -n "$1" ]; then
+    printf '%s' "$1" | grep -E '^[1-9][0-9]{0,4}$' >/dev/null && [ "$1" -le 65535 ] || die "invalid port: $1"
+    [ "$1" = "$saved" ] || ! port_taken "$1" || die "port $1 is already used on this machine (choose another one)"
+    echo "$1"
+  elif [ -n "$saved" ]; then echo "$saved"
+  elif [ "$FRESH" -eq 1 ] && port_taken "$3"; then free_port_from "$4"
+  else echo "$3"; fi
+}
+OLD_HTTP_PORT="$(env_get AETHERA_HTTP_PORT)"
+HTTP_PORT="$(choose_port "$HTTP_PORT" AETHERA_HTTP_PORT 8080 8090)" || exit 1
+GRPC_PORT="$(choose_port "$GRPC_PORT" AETHERA_GRPC_PORT 9443 9444)" || exit 1
+# The proxy moves as a pair: with only one of 80 and 443 free neither platform would work.
+if [ "$FRESH" -eq 1 ] && [ "$WITH_AGENT" -eq 1 ] && [ -z "$PROXY_HTTP_PORT$PROXY_HTTPS_PORT" ] && { port_taken 80 || port_taken 443; }; then
+  PROXY_HTTP_PORT="$(free_port_from 18080)" || exit 1
+  PROXY_HTTPS_PORT="$(free_port_from 18443)" || exit 1
+fi
+if [ "$WITH_AGENT" -eq 1 ]; then
+  PROXY_HTTP_PORT="$(choose_port "$PROXY_HTTP_PORT" AETHERA_PROXY_HTTP_PORT 80 18080)" || exit 1
+  PROXY_HTTPS_PORT="$(choose_port "$PROXY_HTTPS_PORT" AETHERA_PROXY_HTTPS_PORT 443 18443)" || exit 1
+fi
+SIDE_BY_SIDE=0
+[ "$FRESH" -eq 0 ] || [ "${PROXY_HTTP_PORT:-80}:${PROXY_HTTPS_PORT:-443}" = 80:443 ] || SIDE_BY_SIDE=1
+[ "$HTTP_PORT" = 8080 ] || [ "$FRESH" -eq 0 ] || say "The UI uses port $HTTP_PORT."
+[ "$SIDE_BY_SIDE" -eq 0 ] || say "Another proxy holds port 80 or 443 and keeps them: Aethera's proxy uses $PROXY_HTTP_PORT and $PROXY_HTTPS_PORT for now."
+
 # Until the first owner exists anyone who reaches the UI could register: setup asks for this token.
 [ "$FRESH" -eq 0 ] || [ -n "$(env_get AETHERA_SETUP_TOKEN)" ] || env_set AETHERA_SETUP_TOKEN "$(random_token)"
 
@@ -193,7 +244,10 @@ env_set AETHERA_PUBLIC_HOST "$PUBLIC_HOST"
 # fallback is the plain address of this machine.
 PUBLIC_URL="${AETHERA_PUBLIC_URL:-}"
 if [ -z "$PUBLIC_URL" ] && [ -n "$DOMAIN" ]; then PUBLIC_URL="https://$DOMAIN"; fi
-if [ -z "$PUBLIC_URL" ]; then PUBLIC_URL="$(env_get AETHERA_PUBLIC_URL)"; fi
+if [ -z "$PUBLIC_URL" ]; then
+  PUBLIC_URL="$(env_get AETHERA_PUBLIC_URL)"
+  case "$PUBLIC_URL" in http://*":${OLD_HTTP_PORT:-none}") PUBLIC_URL="${PUBLIC_URL%":$OLD_HTTP_PORT"}:$HTTP_PORT" ;; esac
+fi
 if [ -z "$PUBLIC_URL" ]; then
   if [ -n "$(env_get AETHERA_DOMAIN)" ]; then PUBLIC_URL="https://$(env_get AETHERA_DOMAIN)"; else PUBLIC_URL="http://$PUBLIC_HOST:$HTTP_PORT"; fi
 fi
@@ -206,11 +260,13 @@ if [ "$FROM_SOURCE" -eq 1 ]; then profiles=""; else profiles="updater"; fi
 env_set COMPOSE_PROFILES "$profiles"
 if [ "$WITH_AGENT" -eq 1 ]; then env_set AETHERA_AUTO_LOCAL_SERVER ""; else env_set AETHERA_AUTO_LOCAL_SERVER false; fi
 env_set AETHERA_HTTP_PORT "$HTTP_PORT"
+[ -z "$PROXY_HTTP_PORT" ] || env_set AETHERA_PROXY_HTTP_PORT "$PROXY_HTTP_PORT"
+[ -z "$PROXY_HTTPS_PORT" ] || env_set AETHERA_PROXY_HTTPS_PORT "$PROXY_HTTPS_PORT"
 # The value is the address followed by a colon (the compose file puts it in front of the port). Loopback only when the proxy can come up
-# by itself (domain, owner and local agent), so the UI stays reachable.
+# by itself (domain, owner and local agent) on 80 and 443, so the UI stays reachable.
 if [ "$EXPOSE_HTTP" = 1 ]; then
   env_set AETHERA_HTTP_BIND ""
-elif [ "$FRESH" -eq 1 ] && [ -n "$DOMAIN" ] && [ -n "$ADMIN_EMAIL" ] && [ "$WITH_AGENT" -eq 1 ]; then
+elif [ "$FRESH" -eq 1 ] && [ -n "$DOMAIN" ] && [ -n "$ADMIN_EMAIL" ] && [ "$WITH_AGENT" -eq 1 ] && [ "$SIDE_BY_SIDE" -eq 0 ]; then
   env_set AETHERA_HTTP_BIND "127.0.0.1:"
 fi
 env_set AETHERA_GRPC_PORT "$GRPC_PORT"
@@ -293,7 +349,7 @@ if [ "$FROM_SOURCE" -eq 0 ]; then
 fi
 
 # ---- done -------------------------------------------------------------------------------------------------------------
-if [ -n "$DOMAIN" ]; then URL="https://$DOMAIN (after the proxy is set up and DNS points here)"; else URL="http://$PUBLIC_HOST:$HTTP_PORT"; fi
+if [ -n "$DOMAIN" ] && [ "$SIDE_BY_SIDE" -eq 0 ]; then URL="https://$DOMAIN (after the proxy is set up and DNS points here)"; else URL="http://$PUBLIC_HOST:$HTTP_PORT"; fi
 echo
 say "Aethera is running."
 echo "    URL:         $URL"
@@ -307,6 +363,10 @@ else
 fi
 if [ -n "$(env_get AETHERA_HTTP_BIND)" ]; then
   echo "    Port $HTTP_PORT:   this machine only. Until the domain works: ssh -L $HTTP_PORT:127.0.0.1:$HTTP_PORT <user>@$PUBLIC_HOST, then http://127.0.0.1:$HTTP_PORT"
+fi
+if [ "$SIDE_BY_SIDE" -eq 1 ]; then
+  echo "    Proxy:       ports $PROXY_HTTP_PORT (HTTP) and $PROXY_HTTPS_PORT (HTTPS), next to the proxy that holds 80 and 443."
+  echo "                 Once that one is gone: Servers > Settings > Proxy ports, back to 80 and 443."
 fi
 if [ "$FROM_SOURCE" -eq 1 ]; then
   echo "    Manage:      docker compose -f $COMPOSE --env-file $ENV_FILE ps | logs -f   (update: run this installer again)"

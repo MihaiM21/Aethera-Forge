@@ -114,7 +114,8 @@ public sealed record ServerResponse(
     ServerLifecycle Lifecycle, string? PublicIp, int MaxConcurrentBuilds, Guid? SshCredentialSecretId, ServerResourcesResponse Resources,
     ServerStatusResponse Status, string? AgentVersion, int WorkloadCount, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
     string? WildcardDomain = null, string? AutomaticDomainBase = null,
-    double? BuildCpuLimit = null, long? BuildMemoryLimitBytes = null, Guid? BuildRegistryId = null);
+    double? BuildCpuLimit = null, long? BuildMemoryLimitBytes = null, Guid? BuildRegistryId = null,
+    int ProxyHttpPort = 80, int ProxyHttpsPort = 443);
 
 public static partial class ServerRules
 {
@@ -455,5 +456,5 @@ internal static class ServerEndpoints
             new AgentStatusResponse(s.AgentStatus, s.LastHeartbeatAt, s.AgentStatusChangedAt),
             new DockerStatusResponse(s.DockerStatus, s.DockerStatusChangedAt)),
         s.AgentVersion, workloadCount, s.CreatedAt, s.UpdatedAt, s.WildcardDomain, DefaultDomainService.KnownBaseDomain(s),
-        s.BuildCpuLimit, s.BuildMemoryLimitBytes, s.BuildRegistryId);
+        s.BuildCpuLimit, s.BuildMemoryLimitBytes, s.BuildRegistryId, s.ProxyHttpPort ?? 80, s.ProxyHttpsPort ?? 443);
 }

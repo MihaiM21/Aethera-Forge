@@ -38,6 +38,8 @@ public sealed class DeployJobHandler : IJobHandler
             await Notifications.DeploymentNotifications.PublishOutcomeAsync(context.Services, context.GetPayload<DeployPayload>().DeploymentId);
             // A move (ADR 0012): removes the old server's containers when the deployment runs, puts the workload back when it failed. Never throws.
             await WorkloadMoves.FollowUpAsync(context, context.GetPayload<DeployPayload>());
+            // A move of the data from Coolify that did not end in a running deployment gives everything back (ADR 0020). Never throws.
+            await Handover.DataTakeover.FollowUpAsync(context, context.GetPayload<DeployPayload>());
             // A pull request preview also says how it went on the pull request (ADR 0012); a no-op for every other deployment. Never throws.
             await PreviewComments.PostForDeploymentAsync(context.Services, context.GetPayload<DeployPayload>().DeploymentId);
         }
@@ -243,6 +245,29 @@ public sealed class DeployJobHandler : IJobHandler
             }, cancellationToken);
         }
 
+        Handover.DataTakeover? takeover = null;
+        IReadOnlyList<DockerContainer> serverBefore = [];
+        if (preview is null && app.ImportedFrom is not null)
+        {
+            // What it still uses in Coolify answers to the same names from here (ADR 0019).
+            var values = snapshot.Env.Select(e => e.Value).OfType<string>().Concat(secrets.Values).ToList();
+            serverBefore = await Handover.FormerNeighbours.AttachAsync(context, db, sp.GetRequiredService<IServerTransportResolver>(), app, deployment.ServerId, values, cancellationToken);
+
+            takeover = await Handover.DataTakeover.BeginAsync(context, db, app, deployment, cancellationToken);
+            if (takeover is not null)
+            {
+                snapshot = await takeover.AmendAsync(snapshot, cancellationToken);
+                deployment.AmendSnapshot(snapshot.ToJson());
+                await db.SaveChangesAsync(cancellationToken);
+            }
+            else if (app.DataMovedAt is null && app.ImportedId is { } id && Handover.HandoverPlanner.KeepsData(id, serverBefore))
+            {
+                // Two databases must not answer to one name (ADR 0020). Not in the stored snapshot: a rollback after the move does get the name.
+                snapshot = snapshot with { FormerName = null };
+                await context.Log.WriteSystemAsync("Coolify's copy still has the data. It keeps its host name until the data is moved here: this one is reached by its own name.", cancellationToken);
+            }
+        }
+
         var buildRecord = await PrepareBuildRecordAsync(db, clock, deployment, snapshot, context, cancellationToken);
         var resolver = sp.GetRequiredService<IServerTransportResolver>();
         var proxyOptions = sp.GetRequiredService<IOptions<ProxyOptions>>().Value;
@@ -310,6 +335,8 @@ public sealed class DeployJobHandler : IJobHandler
                 ResolveSecret = (id, version) => secrets.TryGetValue((id, version), out var v) ? v : throw new InvalidOperationException("A pinned secret version is missing."),
                 GitCredential = gitCredential, Registry = buildServer?.Registry ?? rollbackRegistry ?? registry, ExistingImage = rollbackTarget?.ImageRef,
                 ExistingImageIsRemote = remoteRollback,
+                Takeover = takeover?.Steps(key => snapshot.Env.FirstOrDefault(e => e.Key == key && e.Runtime) is not { } e ? null
+                    : e.ToSpec((id, version) => secrets.GetValueOrDefault((id, version), "")) is var spec ? spec.Secret?.Value ?? spec.Plain : null),
                 Proxy = proxy, ProxyNetwork = proxyOptions.Network, OnLog = null,
                 WriteLog = (stream, line, ct) => context.Log.WriteAsync(stream, line, ct),
                 Narrate = (line, ct) => context.Log.WriteSystemAsync(line, ct),
@@ -358,6 +385,8 @@ public sealed class DeployJobHandler : IJobHandler
                 {
                     await RememberDetectedPortAsync(db, app, plan.RanWithDetectedPort, cancellationToken);
                     await PromoteAsync(db, sp, clock, app, deployment, previous, cancellationToken);
+                    if (app.DataMovedAt is not null) await Handover.FormerNeighbours.TakePlaceAsync(context, app, serverBefore, cancellationToken);
+                    if (takeover is not null) await takeover.FinishAsync(snapshot, cancellationToken);
                 }
                 await context.Log.WriteSystemAsync($"Deployment #{deployment.Number} is running.", cancellationToken);
                 context.SetResult(new { deploymentId = deployment.Id, number = deployment.Number, image = deployment.ImageRef });

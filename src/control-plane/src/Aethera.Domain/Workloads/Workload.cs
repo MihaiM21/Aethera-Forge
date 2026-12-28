@@ -121,6 +121,12 @@ public class PreviewConfig
 /// </summary>
 public abstract class Workload : SoftDeletableEntity
 {
+    /// <summary>
+    /// Containers and compose projects are named after the slug and the first 8 digits of the id. In a UUIDv7 those are the time, the same for
+    /// everything that is created within a minute (an import), so two workloads of one name in two environments would replace each other.
+    /// </summary>
+    protected Workload() => Id = Guid.NewGuid();
+
     public Guid EnvironmentId { get; set; }
     public ProjectEnvironment Environment { get; set; } = null!;
     public Guid ServerId { get; set; }
@@ -158,6 +164,24 @@ public abstract class Workload : SoftDeletableEntity
 
     /// <summary>An automatic domain was created (or deliberately skipped) once: deleting it never brings it back (ADR 0011).</summary>
     public bool AutoDomainAssigned { get; set; }
+
+    /// <summary>The platform it was imported from (<c>coolify</c>), null for everything made here.</summary>
+    public string? ImportedFrom { get; set; }
+
+    /// <summary>
+    /// Its identifier there. Other workloads that came along still use it as a host name, so it stays a DNS alias in the environment's network
+    /// (<c>&lt;id&gt;</c>, or <c>&lt;service&gt;-&lt;id&gt;</c> for the services of a compose project), and importing it again is refused.
+    /// </summary>
+    public string? ImportedId { get; set; }
+
+    /// <summary>When the data of its copy there was copied here (ADR 0020). From then on this one owns the data and the former host name.</summary>
+    public DateTimeOffset? DataMovedAt { get; set; }
+
+    /// <summary>
+    /// The containers of that copy a move of the data stopped, to be started again on the way back. Set without <see cref="DataMovedAt"/>, the move
+    /// is under way or stopped half way.
+    /// </summary>
+    public List<string>? FormerContainers { get; set; }
 
     /// <summary>
     /// Returns the next sequential deployment number. Concurrent allocations are rejected by the

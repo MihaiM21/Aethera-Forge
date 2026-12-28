@@ -297,4 +297,12 @@ public sealed class ModelHelperTests
         Assert.True(server.SetDockerStatus(DockerStatus.PermissionDenied, t0));
         Assert.Equal(AgentStatus.Unavailable, server.AgentStatus); // axes do not affect each other
     }
+
+    [Fact]
+    public void What_is_created_together_does_not_share_the_part_of_the_id_its_names_are_made_of()
+    {
+        // An import creates everything within a second: one network for two environments would connect production with development.
+        var ids = Enumerable.Range(0, 20).SelectMany(i => new[] { new ProjectEnvironment { Name = "e", Slug = "e" }.Id, new Application { Name = "a", Slug = "a" }.Id, new Service { Name = "s", Slug = "s", TemplateKey = "redis", Image = "redis" }.Id });
+        Assert.Equal(60, ids.Select(id => id.ToString("N")[..8]).Distinct().Count());
+    }
 }

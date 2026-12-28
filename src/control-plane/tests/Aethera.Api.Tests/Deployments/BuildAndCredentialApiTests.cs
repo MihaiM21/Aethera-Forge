@@ -279,4 +279,69 @@ public sealed class BuildAndCredentialApiTests(DeploymentsFixture fixture)
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.True((await response.ReadAsync())["running"]!.GetValue<bool>());
     }
+
+    [RequiresDatabaseFact]
+    public async Task Proxy_ports_are_applied_first_and_every_later_ensure_uses_them()
+    {
+        Transport.On<ProxyEnsureCommand, ProxyEnsured>(_ => new ProxyEnsured("traefik", "p1", "v3.1", true, true, "hash"));
+        var t = await fixture.NewTenantAsync();
+        var path = $"/api/v1/servers/{(await t.CreateServerAsync()).Id()}";
+        var ports = new { httpPort = 18080, httpsPort = 18443 };
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await t.Developer.PutAsync($"{path}/proxy/ports", ports)).StatusCode);
+        var response = await t.Admin.PutAsync($"{path}/proxy/ports", ports);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.False((await response.ReadAsync())["httpChallengeWorks"]!.GetValue<bool>());
+
+        await t.Admin.PostAsync($"{path}/proxy/ensure", new { });
+        var command = Transport.Received<ProxyEnsureCommand>().Last();
+        Assert.Equal((18080, 18443), (command.HttpPort, command.HttpsPort));
+        var server = await (await t.Admin.GetAsync(path)).ReadAsync();
+        Assert.Equal(18080, server["proxyHttpPort"]!.GetValue<int>());
+        Assert.Equal(18443, server["proxyHttpsPort"]!.GetValue<int>());
+
+        Assert.Equal(HttpStatusCode.OK, (await t.Admin.PutAsync($"{path}/proxy/ports", new { httpPort = 80, httpsPort = 443 })).StatusCode);
+        Assert.Equal(80, (await (await t.Admin.GetAsync(path)).ReadAsync())["proxyHttpPort"]!.GetValue<int>());
+    }
+
+    [RequiresDatabaseFact]
+    public async Task Proxy_ports_are_saved_even_when_the_move_cuts_the_connection_that_asked_for_it()
+    {
+        var t = await fixture.NewTenantAsync();
+        var path = $"/api/v1/servers/{(await t.CreateServerAsync()).Id()}";
+        using var connection = new CancellationTokenSource();
+        Transport.On<ProxyEnsureCommand, ProxyEnsured>(_ =>
+        {
+            connection.Cancel(); // the UI was opened through the proxy that is being replaced
+            Thread.Sleep(200);
+            return new ProxyEnsured("traefik", "p1", "v3.1", true, true, "hash");
+        });
+
+        var body = new StringContent("""{"httpPort":18080,"httpsPort":18443}""", System.Text.Encoding.UTF8, "application/json");
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => t.Admin.PutAsync($"{path}/proxy/ports", body, connection.Token));
+
+        var stored = 0;
+        for (var i = 0; i < 50 && stored != 18080; i++)
+        {
+            await Task.Delay(100);
+            stored = (await (await t.Admin.GetAsync(path)).ReadAsync())["proxyHttpPort"]!.GetValue<int>();
+        }
+        Assert.Equal(18080, stored);
+    }
+
+    [RequiresDatabaseFact]
+    public async Task Proxy_ports_the_server_refuses_are_not_saved()
+    {
+        Transport.On<ProxyEnsureCommand, ProxyEnsured>(_ => throw new ServerTransportException("agent.failed", "port 80 is used by the container coolify-proxy"));
+        var t = await fixture.NewTenantAsync();
+        var path = $"/api/v1/servers/{(await t.CreateServerAsync()).Id()}";
+
+        var response = await t.Admin.PutAsync($"{path}/proxy/ports", new { httpPort = 18080, httpsPort = 18443 });
+        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+        Assert.Contains("coolify-proxy", (await response.ReadAsync())["detail"]!.GetValue<string>());
+        Assert.Equal(80, (await (await t.Admin.GetAsync(path)).ReadAsync())["proxyHttpPort"]!.GetValue<int>());
+
+        foreach (object bad in new object[] { new { httpPort = 8000, httpsPort = 8000 }, new { httpPort = 0, httpsPort = 443 }, new { httpPort = 80 } })
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, (await t.Admin.PutAsync($"{path}/proxy/ports", bad)).StatusCode);
+    }
 }

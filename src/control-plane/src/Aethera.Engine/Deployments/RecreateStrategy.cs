@@ -36,6 +36,7 @@ public sealed class RecreateStrategy : IDeploymentStrategy
         ContainerCreated created;
         try
         {
+            if (plan.Takeover is { } takeover) await takeover.CopyAsync(ct);
             created = await run.ExecuteAsync<ContainerCreateCommand, ContainerCreated>(
                 new ContainerCreateCommand(plan.Container with { Image = run.Image, Name = newName }, Start: true, ReplaceExisting: true),
                 "container.create", DeploymentStep.Container, FailureCodes.ContainerFailed, ct);
@@ -56,6 +57,7 @@ public sealed class RecreateStrategy : IDeploymentStrategy
         {
             await run.HealthCheckAsync(newName, ct);
             await run.RunPostDeployAsync(created.ContainerId, ct);
+            if (plan.Takeover is { } takeover) await takeover.CheckAsync(ct);
         }
         catch (DeploymentFailure f) when (old is not null && f.Code != FailureCodes.ServerUnavailable)
         {
@@ -87,6 +89,7 @@ public sealed class RecreateStrategy : IDeploymentStrategy
     /// <summary>Starts the old container again and returns the failure to throw, saying whether the previous version is back.</summary>
     private static async Task<DeploymentFailure> RestoreAsync(DeploymentRun run, string old, DeploymentFailure failure)
     {
+        if (run.Plan.Takeover is { Copying: true }) return failure;
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));

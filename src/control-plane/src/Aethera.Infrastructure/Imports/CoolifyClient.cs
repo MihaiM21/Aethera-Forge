@@ -14,13 +14,20 @@ public sealed record CoolifySource(Uri ApiBase, string Token)
 }
 
 /// <summary>Reading Coolify failed. The message is safe to show: it never holds the token or anything Coolify sent.</summary>
-public sealed class CoolifyException(string message, Exception? inner = null) : Exception(message, inner);
+public sealed class CoolifyException(string message, Exception? inner = null) : Exception(message, inner)
+{
+    /// <summary>Coolify answered 404: an older version without this part of the API, or something that is gone.</summary>
+    public bool NotFound { get; init; }
+}
 
 /// <summary>Read-only access to Coolify's REST API (<c>/api/v1</c>), for the import.</summary>
 public interface ICoolifyApi
 {
     /// <summary>GETs a list, e.g. <c>applications</c> or <c>projects/{uuid}/environments</c>.</summary>
     Task<JsonArray> ListAsync(CoolifySource source, string path, CancellationToken cancellationToken);
+
+    /// <summary>GETs an object, e.g. <c>databases/{uuid}/storages</c>.</summary>
+    Task<JsonObject> ObjectAsync(CoolifySource source, string path, CancellationToken cancellationToken);
 }
 
 /// <inheritdoc />
@@ -88,7 +95,13 @@ public sealed class CoolifyClient : ICoolifyApi, IDisposable
         return new Uri($"{uri.Scheme}://{uri.Authority}{path}/api/v1/");
     }
 
-    public async Task<JsonArray> ListAsync(CoolifySource source, string path, CancellationToken cancellationToken)
+    public async Task<JsonArray> ListAsync(CoolifySource source, string path, CancellationToken cancellationToken) =>
+        await GetAsync(source, path, cancellationToken) as JsonArray ?? throw new CoolifyException($"Coolify's answer for '{path}' was not a list.");
+
+    public async Task<JsonObject> ObjectAsync(CoolifySource source, string path, CancellationToken cancellationToken) =>
+        await GetAsync(source, path, cancellationToken) as JsonObject ?? throw new CoolifyException($"Coolify's answer for '{path}' was not an object.");
+
+    private async Task<JsonNode?> GetAsync(CoolifySource source, string path, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(source.ApiBase, path));
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", source.Token);
@@ -100,9 +113,9 @@ public sealed class CoolifyClient : ICoolifyApi, IDisposable
             if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
                 throw new CoolifyException("Coolify refused the token. Check it, and that API access is enabled in Coolify.");
             if (!response.IsSuccessStatusCode)
-                throw new CoolifyException($"Coolify answered {(int)response.StatusCode} for '{path}'. Is this the address of the Coolify panel?");
-            return JsonNode.Parse(await response.Content.ReadAsByteArrayAsync(cancellationToken)) as JsonArray
-                   ?? throw new CoolifyException($"Coolify's answer for '{path}' was not a list.");
+                throw new CoolifyException($"Coolify answered {(int)response.StatusCode} for '{path}'. Is this the address of the Coolify panel?")
+                    { NotFound = response.StatusCode == HttpStatusCode.NotFound };
+            return JsonNode.Parse(await response.Content.ReadAsByteArrayAsync(cancellationToken));
         }
         catch (JsonException ex)
         {

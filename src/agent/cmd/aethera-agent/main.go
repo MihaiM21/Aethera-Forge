@@ -2,6 +2,7 @@
 //
 //	aethera-agent enroll --endpoint host:9443 --token <join token> --ca-sha256 <hex>
 //	aethera-agent run [--config /etc/aethera/agent.yaml]
+//	aethera-agent bridge --target <host> --ports <list> --health-port <n>
 //	aethera-agent --version
 package main
 
@@ -21,6 +22,7 @@ import (
 	"time"
 
 	"github.com/mihaim21/aethera-forge/agent/internal/agent"
+	"github.com/mihaim21/aethera-forge/agent/internal/bridge"
 	"github.com/mihaim21/aethera-forge/agent/internal/config"
 	"github.com/mihaim21/aethera-forge/agent/internal/docker"
 	"github.com/mihaim21/aethera-forge/agent/internal/enroll"
@@ -42,6 +44,33 @@ The join token can also be passed via the AETHERA_JOIN_TOKEN environment
 variable, or on stdin with --token -, to keep it out of the process list.
 `
 
+// runBridge is the forwarder of a container the control plane creates while an application moves here from another platform (ADR 0019).
+// It needs no configuration, state or Docker access.
+func runBridge(args []string, stderr io.Writer) int {
+	fs := flag.NewFlagSet("bridge", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	target := fs.String("target", "", "host name the connections are passed on to")
+	ports := fs.String("ports", "", "comma-separated ports, each forwarded to the same port of the target")
+	health := fs.Int("health-port", 0, "port that answers 200 to every request")
+	hold := fs.Duration("hold", 0, "how long a connection waits for a target that was never reached yet")
+	grace := fs.Duration("grace", 0, "how long a connection waits for a target that was reached before")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	list, err := bridge.ParsePorts(*ports)
+	if err != nil {
+		fmt.Fprintln(stderr, "bridge:", err)
+		return 2
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := bridge.Run(ctx, bridge.Config{Ports: list, Target: *target, HealthPort: *health, Hold: *hold, Grace: *grace, Drain: 25 * time.Second}); err != nil {
+		fmt.Fprintln(stderr, "bridge:", err)
+		return 1
+	}
+	return 0
+}
+
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) > 0 {
 		switch args[0] {
@@ -49,6 +78,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return runEnroll(args[1:], stdin, stdout, stderr)
 		case "run":
 			return runAgent(args[1:], stdout, stderr)
+		case "bridge":
+			return runBridge(args[1:], stderr)
 		case "version":
 			fmt.Fprintln(stdout, version.String())
 			return 0

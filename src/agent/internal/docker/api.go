@@ -104,6 +104,10 @@ type API interface {
 	ContainerRestart(ctx context.Context, ref string, timeout *time.Duration) error
 	ContainerRemove(ctx context.Context, ref string, force, removeAnonymousVolumes bool) error
 	ContainerStats(ctx context.Context, id string) (*Stats, error)
+	// ContainerCopyFrom reads a file or folder of a container, running or not, as a tar. ErrNotFound when the path does not exist.
+	ContainerCopyFrom(ctx context.Context, ref, path string) (io.ReadCloser, error)
+	// ContainerCopyTo unpacks a tar into a folder of a container, running or not.
+	ContainerCopyTo(ctx context.Context, ref, dir string, tar io.Reader) error
 	// ContainerLogs copies demultiplexed log output until EOF or ctx ends.
 	ContainerLogs(ctx context.Context, ref string, opts LogOptions, stdout, stderr io.Writer) error
 
@@ -116,6 +120,8 @@ type API interface {
 	ImageRemove(ctx context.Context, ref string, force bool) ([]string, error)
 
 	VolumeList(ctx context.Context, labelFilters []string) ([]*agentv1.VolumeInfo, error)
+	// VolumeSizes measures every volume that can be measured; it is slow with a lot of data.
+	VolumeSizes(ctx context.Context) (map[string]int64, error)
 	VolumeInspect(ctx context.Context, name string) (*agentv1.VolumeInfo, error)
 	VolumeCreate(ctx context.Context, req *agentv1.VolumeCreate) (*agentv1.VolumeInfo, error)
 	VolumeRemove(ctx context.Context, name string, force bool) error

@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/build"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/events"
@@ -803,6 +804,30 @@ func (s *SDK) VolumeList(ctx context.Context, labelFilters []string) ([]*agentv1
 		out = append(out, volToInfo(v))
 	}
 	return out, nil
+}
+
+func (s *SDK) ContainerCopyFrom(ctx context.Context, ref, path string) (io.ReadCloser, error) {
+	r, _, err := s.cli.CopyFromContainer(ctx, ref, path)
+	return r, mapErr(err)
+}
+
+func (s *SDK) ContainerCopyTo(ctx context.Context, ref, dir string, tar io.Reader) error {
+	return mapErr(s.cli.CopyToContainer(ctx, ref, dir, tar, container.CopyToContainerOptions{}))
+}
+
+// VolumeSizes measures the volumes of the local driver. Docker walks through their files for it.
+func (s *SDK) VolumeSizes(ctx context.Context) (map[string]int64, error) {
+	usage, err := s.cli.DiskUsage(ctx, types.DiskUsageOptions{Types: []types.DiskUsageObject{types.VolumeObject}})
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	sizes := make(map[string]int64, len(usage.Volumes))
+	for _, v := range usage.Volumes {
+		if v.UsageData != nil && v.UsageData.Size >= 0 {
+			sizes[v.Name] = v.UsageData.Size
+		}
+	}
+	return sizes, nil
 }
 
 func (s *SDK) VolumeInspect(ctx context.Context, name string) (*agentv1.VolumeInfo, error) {
