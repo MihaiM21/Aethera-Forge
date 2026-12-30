@@ -27,6 +27,7 @@ Moving, taking over and removing need an administrator.
 ### Changed
 - The Coolify import no longer publishes the host ports of applications unless asked to (`includePublishedPorts`), and a port in a Coolify domain (`https://app.example.com:3000`) is used as the container port.
 - The proxy's image is pulled before the running proxy is replaced, so a registry that is down no longer takes the sites offline.
+- **The weekly cleanup leaves other platforms alone.** On a server that also runs containers of something else, only Aethera's own unused images and networks are removed, and the build cache stays. Before, it removed every unused image older than a week, for example those Coolify keeps for its rollback, the first time two minutes after the installation.
 
 ### Fixed
 - **Environments and workloads created within the same minute could share a network or a container name.** An import could connect production with development that way, or let one application replace another of the same name. New ones are safe. Existing ones keep their names: if two environments of an installation share a network (`docker network ls` shows fewer `aethera-env-` networks than there are environments in use), create one of them anew.

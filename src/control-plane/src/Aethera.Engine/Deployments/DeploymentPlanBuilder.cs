@@ -122,7 +122,10 @@ public static class DeploymentPlanBuilder
     /// <summary>Stable container name of a workload on its server.</summary>
     public static string ContainerName(DeploymentSnapshot s) => $"{s.Slug}-{s.WorkloadId.ToString("N")[..8]}";
 
-    public static string ComposeProjectName(DeploymentSnapshot s) => $"{s.Slug}-{s.WorkloadId.ToString("N")[..8]}";
+    public static string ComposeProjectName(DeploymentSnapshot s) => ComposeProjectName(s.Slug, s.WorkloadId);
+
+    /// <inheritdoc cref="ComposeProjectName(DeploymentSnapshot)"/>
+    public static string ComposeProjectName(string slug, Guid workloadId) => $"{slug}-{workloadId.ToString("N")[..8]}";
 
     /// <summary>The network every workload of an environment joins, so workloads reach each other by name.</summary>
     public static string EnvironmentNetwork(Guid environmentId) => $"aethera-env-{environmentId.ToString("N")[..8]}";

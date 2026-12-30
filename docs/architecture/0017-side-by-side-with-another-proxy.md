@@ -52,3 +52,8 @@ The agent gateway's port (9443) is not changed this way: the agents of other ser
   a self-signed certificate unless the domain uses DNS-01. An HTTP request redirected to HTTPS goes to port 443, the other platform.
 - Moving the traffic of a domain and taking over 80 and 443 at the end are separate decisions; this one only makes them possible.
 - Changing a port does not open it in a firewall.
+- **The scheduled cleanup spares the others.** Docker does not say whose an unused image, an empty network or the build cache is, and Coolify's
+  rollback is an unused image. While a server has a container, running or not, that is not Aethera's, the weekly cleanup removes only what is
+  known to be its own: images with its labels, of its compose projects, of its deployments or of its releases, and empty `aethera-env-*`
+  networks. The build cache is shared, so it stays. A cleanup that an administrator starts with chosen scopes does what was chosen. The agent's
+  disk guardrail (92 % full) still removes untagged images and the build cache, whoever they belong to: a full disk stops everybody.
