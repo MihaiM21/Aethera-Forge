@@ -174,7 +174,7 @@ public class MaintenanceService(
     /// <summary>
     /// One <c>server.prune</c> job per connected server: dangling and unused images older than <see cref="MaintenanceOptions.PruneKeepHours"/>,
     /// unused networks and build cache. Never volumes (data) and never stopped containers (a stopped application must be startable again);
-    /// the handler adds every rollback image of the server to the keep list.
+    /// the handler adds every rollback image of the server to the keep list, and leaves alone what is not Aethera's on a server it shares.
     /// </summary>
     private async Task<int> QueuePrunesAsync(IServiceProvider services, AetheraDbContext db, DateTimeOffset now, CancellationToken cancellationToken)
     {
@@ -192,6 +192,7 @@ public class MaintenanceService(
                 UnusedNetworks = true,
                 BuildCache = true,
                 OlderThanHours = options.Value.PruneKeepHours,
+                Scheduled = true,
             })
             {
                 OrganizationId = server.OrganizationId,

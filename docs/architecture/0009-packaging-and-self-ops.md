@@ -61,7 +61,7 @@
 | Audit retention | 365 days, `0` = forever | the one sanctioned delete of audit rows, in SQL; EF still refuses |
 | Session retention | 7 days past expiry or revocation | also expired idempotency records |
 | Database backup | daily, newest 7 kept | `pg_dump -Fc` to `/data/backups`, written under a temporary name and renamed |
-| Server prune | weekly | one `server.prune` job per connected server: dangling and unused images older than 7 days, unused networks, build cache. **Never volumes, never stopped containers** (a stopped application must start again); the handler adds every rollback image to the keep list. Visible in Jobs like any other job. |
+| Server prune | weekly | one `server.prune` job per connected server: dangling and unused images older than 7 days, unused networks, build cache. **Never volumes, never stopped containers** (a stopped application must start again); the handler adds every rollback image to the keep list. Visible in Jobs like any other job. On a server shared with other containers only what is Aethera's (ADR 0017) |
 
 `GET /system/maintenance` shows the effective settings, the backups and the last run; `POST /system/maintenance/run` runs everything now (a backup and a prune included). The settings come from configuration (`Aethera:Maintenance:*`, environment variables `Aethera__Maintenance__...`), not from the UI: they are operator decisions that belong with the deployment.
 

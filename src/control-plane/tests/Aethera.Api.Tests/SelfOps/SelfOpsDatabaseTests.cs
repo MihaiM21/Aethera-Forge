@@ -354,6 +354,7 @@ public sealed class MaintenanceServiceTests(GatewayFixture fixture)
             Assert.True(root.GetProperty("unusedImages").GetBoolean());
             Assert.True(root.GetProperty("buildCache").GetBoolean());
             Assert.Equal(72, root.GetProperty("olderThanHours").GetInt32());
+            Assert.True(root.GetProperty("scheduled").GetBoolean()); // spares what is not Aethera's
         }
     }
 
