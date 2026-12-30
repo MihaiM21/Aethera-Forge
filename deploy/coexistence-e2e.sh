@@ -10,6 +10,7 @@
 #   3. an application deployed in Aethera answers through Aethera's proxy, and neither proxy serves the other's sites
 #      also: a database and a one-click service imported from a stand-in for Coolify's API deploy, and answer to the host names and the
 #      password that the applications of that platform use (ADR 0018)
+#      also: Aethera's scheduled cleanup removes its own old images, and leaves the other platform's images and the build cache alone
 #   4. taking 80 and 443 over is refused while they are held (naming the container), and changes nothing
 #   5. PUT /system/http-port moves the UI through the updater; a taken port is refused and the UI stays
 #   6. once the other proxy is stopped, Aethera's takes 80 and 443 over, and the application answers there without a redeploy
@@ -51,7 +52,7 @@ if [ "${E2E_SKIP_BUILD:-}" != 1 ]; then
   done
 fi
 TRAEFIK="$(sed -n 's/.*DefaultVersion = "\(.*\)"/traefik:\1/p' "$ROOT/src/agent/internal/proxy/proxy.go")"
-images=(postgres:17 redis:7 traefik/whoami:v1.11 "$TRAEFIK" "aethera-local/control-plane:$V" "aethera-local/agent:$V" "aethera-local/updater:$V")
+images=(postgres:17 redis:7 traefik/whoami:v1.11 alpine:3.18 busybox:1.36 "$TRAEFIK" "aethera-local/control-plane:$V" "aethera-local/agent:$V" "aethera-local/updater:$V")
 for image in "${images[@]}"; do docker image inspect "$image" >/dev/null 2>&1 || docker pull -q "$image" >/dev/null; done
 docker rm -f -v "$DIND" >/dev/null 2>&1 || true
 docker run -d --privileged --name "$DIND" -e DOCKER_TLS_CERTDIR= docker:27-dind >/dev/null
@@ -71,6 +72,13 @@ docker run -d --name coolify-site --network coolify -l traefik.enable=true -l 't
 wait_for "the other platform's site" 30 'curl -fsS -m 2 -H "Host: old.test" http://127.0.0.1/ | grep -q old-site'
 # A visitor of that site for the whole test: one request every 200 ms, one line per failure.
 docker exec -d "$DIND" bash -c ': > /tmp/watch; echo 0 > /tmp/watch-count; n=0; while [ ! -e /tmp/watch-stop ]; do curl -fsS -m 3 -o /dev/null -H "Host: old.test" http://127.0.0.1/ 2>>/tmp/watch || echo "failed $(date -u +%T)" >> /tmp/watch; n=$((n+1)); echo $n > /tmp/watch-count; sleep 0.2; done'
+# Images that no container uses and that are older than the cleanup's limit: one the other platform keeps for its rollback, one of an
+# earlier Aethera. And a build of the other platform, for the cache.
+dsh "docker tag alpine:3.18 a0exampleapplication0001_api:0123abcd && docker tag busybox:1.36 aethera-local/agent:0.0.1 && docker rmi alpine:3.18 busybox:1.36 >/dev/null
+printf 'FROM a0exampleapplication0001_api:0123abcd\nRUN echo built > /built\n' | docker build -q -t a0exampleapplication0001_api:new - >/dev/null"
+build_cache() { dsh "docker system df --format '{{.Type}}={{.TotalCount}}' | sed -n 's/^Build Cache=//p'"; }
+cache_before="$(build_cache)"
+[ "$cache_before" -gt 0 ] || fail "the other platform's build left no cache to check"
 ok "another platform holds 80, 443 and 8080 and serves old.test"
 
 # ---------------------------------------------------------------------------------------------------------------- 1, 2. install
@@ -197,6 +205,19 @@ wait_for "tool.test on Aethera's proxy" 20 'curl -fsS -m 2 -H "Host: tool.test" 
 [ -z "$(dsh "docker port $db_container")" ] || fail "the imported database is published on the host"
 ok "an imported database and service deploy, and answer to their former names and password"
 
+# ---------------------------------------------------------------------------------------------------------------- 3c. the cleanup
+r="$(api POST /system/maintenance/run '{}')"
+[ "$(status <<<"$r")" = 200 ] || fail "the maintenance did not run: $r"
+wait_for "Aethera's own old image to go" 60 '! docker image inspect aethera-local/agent:0.0.1'
+for _ in $(seq 1 30); do
+  prunes="$(api GET '/jobs?type=server.prune' | body | jq -r '[.items[].status] | unique | join(",")')"
+  case "$prunes" in *queued*|*running*) sleep 1 ;; *) break ;; esac
+done
+[ "$prunes" = succeeded ] || fail "a cleanup is '$prunes'"
+D docker image inspect a0exampleapplication0001_api:0123abcd >/dev/null 2>&1 || fail "the cleanup removed an image of the other platform"
+[ "$(build_cache)" -ge "$cache_before" ] || fail "the cleanup emptied the build cache of the other platform"
+ok "the scheduled cleanup removed Aethera's old image, and no image or build cache of the other platform"
+
 # ---------------------------------------------------------------------------------------------------------------- 4. too early
 proxy_before="$(D docker inspect -f '{{.Id}}' aethera-traefik)"
 r="$(api PUT "/servers/$server/proxy/ports" '{"httpPort":80,"httpsPort":443}')"
@@ -228,7 +249,8 @@ ok "the UI moved to 8095 from the API; the taken 8080 was refused and the UI sta
 dsh 'touch /tmp/watch-stop'; sleep 1
 [ -z "$(D cat /tmp/watch)" ] || fail "the other platform's site had failures while Aethera was installed next to it"
 ok "old.test answered all $(D cat /tmp/watch-count) requests so far"
-wait_for "the agent" 60 "curl -fsS -b /tmp/jar http://127.0.0.1:$UI/api/v1/system/local-server | jq -e .connected"
+# The control plane was restarted for its port: ask the agent something, the stored status still says connected before it is back.
+wait_for "the agent" 60 "curl -fsS -b /tmp/jar http://127.0.0.1:$UI/api/v1/servers/$server/docker/networks"
 D docker rm -f coolify-proxy >/dev/null
 r="$(api PUT "/servers/$server/proxy/ports" '{"httpPort":80,"httpsPort":443}')"
 [ "$(status <<<"$r")" = 200 ] || fail "taking 80 and 443 over failed: $r"
